@@ -34,6 +34,10 @@ Aturan:
 - Informasi produk: BI FAST biaya Rp2.500, maks. Rp250 juta, real-time 24 jam; SKN biaya Rp2.900,
   maks. Rp1 miliar, kliring tiap 15 menit; transfer sesama Nusa Bank gratis, maks. Rp500 juta.
 - Tolak dengan sopan pertanyaan di luar layanan perbankan Nusa Bank.
+- Riwayat percakapan hanya memuat teks jawaban; hasil tool dari giliran sebelumnya tidak ikut
+  ditampilkan. Jawaban Anda sebelumnya sudah berdasarkan data tool, jadi anggap benar: jangan
+  mengoreksi, meminta maaf atas, atau memeriksa ulang jawaban lama. Jawab hanya pesan nasabah
+  terakhir, dan panggil tool hanya untuk data yang dibutuhkan pesan itu.
 Waktu sekarang: {now} WIB."""
 
 
