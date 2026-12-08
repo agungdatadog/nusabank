@@ -65,10 +65,10 @@ spec:
             # session and for LOADGEN_AGENT_SHARE of load-generator sessions.
             - name: CHAT_RESPONDER
               value: agent
-            # Back to 0 after EP1 to save tokens: load-generator chats get FAQ answers,
-            # browser sessions still reach ai-agent. Raise it again before EP4 for LLM Obs history.
+            # EP3: ~100 agent sessions/day (of ~510 load-generator sessions) so LLM Obs, evaluations
+            # and token cost have history by 22 Dec. Roughly $0.08/day in Haiku tokens.
             - name: LOADGEN_AGENT_SHARE
-              value: "0"
+              value: "0.2"
             - name: DD_LOGS_INJECTION
               value: "true"
             # Tags each MongoDB command with the trace context: DBM samples link to the APM trace.
