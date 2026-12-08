@@ -5,7 +5,7 @@ import logging
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.agent import reply_text, to_messages
+from app.agent import SYSTEM, reply_text, to_messages
 from app.logs import JsonFormatter
 from app.main import cif_from_token
 from app.tools import Session, build_tools, rupiah, wib
@@ -25,6 +25,14 @@ def test_history_maps_roles_and_does_not_repeat_the_current_turn():
     assert [type(m) for m in msgs] == [AIMessage, HumanMessage]
     msgs = to_messages([{"role": "agent_handoff", "content": "x"}], "halo")
     assert len(msgs) == 1 and msgs[0].content == "halo"
+
+
+def test_system_prompt_formats_and_trusts_earlier_answers():
+    # chat-service history carries only reply text, so without this rule the model "corrects"
+    # its own earlier answers and re-calls tools on every follow-up turn.
+    prompt = SYSTEM.format(now="08 Dec 2026 15:00")
+    assert "08 Dec 2026 15:00 WIB" in prompt
+    assert "jangan\n  mengoreksi" in prompt and "pesan nasabah\n  terakhir" in prompt
 
 
 def test_reply_text_joins_anthropic_blocks():
