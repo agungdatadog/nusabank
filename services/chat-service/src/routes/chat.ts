@@ -4,7 +4,8 @@ import { ApiError, notFound, unauthorized } from "../errors";
 import { answer, GREETING } from "../faq";
 import { verify } from "../jwt";
 import { logger } from "../logger";
-import { append, createSession, setResponder, findSession, message, messageView, sessionView, type Message, type Responder, type Session } from "../store";
+import { effectiveScope, type ScopeName } from "../scope";
+import { append, createSession, setResponder, findScope, findSession, message, messageView, sessionView, type Message, type Responder, type Session } from "../store";
 import tracer, { tag } from "../tracer";
 import { jsonBody, str, UUID } from "../validate";
 
@@ -54,13 +55,15 @@ interface Reply {
 }
 
 // ai-agent calls public APIs with the customer's own JWT; it never reads databases.
-async function fromAgent(s: Session, content: string, token: string): Promise<Reply> {
+async function fromAgent(s: Session, content: string, token: string, scope: ScopeName): Promise<Reply> {
   let res: Response;
   try {
     res = await fetch(`${config.aiAgentUrl}/internal/agent/respond`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: s._id, message: content, customer_token: token, history: s.messages.slice(-10).map(messageView) }),
+      body: JSON.stringify({
+        session_id: s._id, message: content, customer_token: token, history: s.messages.slice(-10).map(messageView), assistant_scope: scope,
+      }),
       signal: AbortSignal.timeout(config.agentTimeoutMs),
     });
   } catch {
@@ -68,7 +71,10 @@ async function fromAgent(s: Session, content: string, token: string): Promise<Re
   }
   if (!res.ok) throw new ApiError(502, "PARTNER_UNAVAILABLE", "Asisten virtual sedang gangguan, silakan coba lagi", AGENT);
   const body = (await res.json()) as { reply: string; handoff_to_human?: boolean; tool_calls?: { tool: string; status: string }[] };
-  return { content: body.reply, handoff: body.handoff_to_human ?? false, meta: { responder: "agent", tool_calls: body.tool_calls ?? [] } };
+  return {
+    content: body.reply, handoff: body.handoff_to_human ?? false,
+    meta: { responder: "agent", tool_calls: body.tool_calls ?? [], assistant_scope: scope },
+  };
 }
 
 chat.post("/sessions/:sessionId/messages", async (c) => {
@@ -89,7 +95,10 @@ chat.post("/sessions/:sessionId/messages", async (c) => {
 
   let reply: Reply;
   if (responder === "agent") {
-    reply = await fromAgent({ ...s, messages: [...s.messages, turn] }, content, c.get("token"));
+    // Read per turn, so a scope change from operations applies to open conversations immediately.
+    const scope = effectiveScope(await findScope());
+    tag({ "assistant.scope": scope });
+    reply = await fromAgent({ ...s, messages: [...s.messages, turn] }, content, c.get("token"), scope);
   } else {
     const faq = answer(content);
     reply = { content: faq.reply, handoff: faq.handoff, meta: { responder: "faq", intent: faq.intent } };
@@ -97,7 +106,10 @@ chat.post("/sessions/:sessionId/messages", async (c) => {
   const out: Message = message(reply.handoff ? "agent_handoff" : "assistant", reply.content, reply.meta);
   await append(s._id, cif, [out], reply.handoff ? "HANDED_OFF" : undefined);
 
-  const tags = { responder: String(reply.meta.responder), intent: String(reply.meta.intent ?? "agent"), handoff: String(reply.handoff) };
+  const tags: Record<string, string> = {
+    responder: String(reply.meta.responder), intent: String(reply.meta.intent ?? "agent"), handoff: String(reply.handoff),
+    ...(reply.meta.assistant_scope ? { assistant_scope: String(reply.meta.assistant_scope) } : {}),
+  };
   tracer.dogstatsd.increment("nusabank.chat.message.count", 1, tags);
   if (reply.handoff) tracer.dogstatsd.increment("nusabank.chat.handoff.count", 1, { responder: tags.responder });
   tag({ "chat.intent": tags.intent, "chat.handoff": reply.handoff });

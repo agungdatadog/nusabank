@@ -15,7 +15,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * The services that own the data: auth-service (customers), account-service (accounts),
- * payment-service (transfers), biller-service (biller availability). admin-service never reads their databases. Bodies are
+ * payment-service (transfers), biller-service (biller availability), chat-service (assistant scope).
+ * admin-service never reads their databases. Bodies are
  * passed through as JSON so the shapes stay exactly those of catalog/openapi.yaml.
  */
 @Component
@@ -24,11 +25,13 @@ public class Downstreams {
     static final String ACCOUNT = "account-service";
     static final String PAYMENT = "payment-service";
     static final String BILLER = "biller-service";
+    static final String CHAT = "chat-service";
 
     private final RestClient auth;
     private final RestClient accounts;
     private final RestClient payments;
     private final RestClient billers;
+    private final RestClient chat;
     private final ObjectMapper mapper;
 
     public Downstreams(RestClient.Builder builder, AdminProperties props, ObjectMapper mapper) {
@@ -37,6 +40,7 @@ public class Downstreams {
         // A retry waits for the rail like a customer transfer does.
         this.payments = builder.clone().baseUrl(props.paymentServiceUrl()).requestFactory(factory(Duration.ofSeconds(15))).build();
         this.billers = builder.clone().baseUrl(props.billerServiceUrl()).requestFactory(factory(Duration.ofSeconds(3))).build();
+        this.chat = builder.clone().baseUrl(props.chatServiceUrl()).requestFactory(factory(Duration.ofSeconds(3))).build();
         this.mapper = mapper;
     }
 
@@ -146,6 +150,25 @@ public class Downstreams {
             throw ApiException.notFound(parse(e).path("message").asString("Biller tidak ditemukan"));
         } catch (RestClientException e) {
             throw down(BILLER);
+        }
+    }
+
+    public JsonNode assistantScope() {
+        try {
+            return chat.get().uri("/internal/assistant/scope").retrieve().body(JsonNode.class);
+        } catch (RestClientException e) {
+            throw down(CHAT);
+        }
+    }
+
+    /** Validation answers (400) pass through; anything else means chat-service is down. */
+    public JsonNode setAssistantScope(java.util.Map<String, Object> change) {
+        try {
+            return chat.put().uri("/internal/assistant/scope").body(change).retrieve().body(JsonNode.class);
+        } catch (HttpClientErrorException.BadRequest e) {
+            throw ApiException.badRequest(message(e));
+        } catch (RestClientException e) {
+            throw down(CHAT);
         }
     }
 

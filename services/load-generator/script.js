@@ -314,6 +314,9 @@ const CHAT_QUESTIONS = [
   "cara top up gopay", "top up OVO minimal berapa", "token listrik PLN saya belum masuk", "bayar BPJS kesehatan dimana",
   "poin saya bisa ditukar apa saja?", "cara download e-statement", "jam operasional cs", "halo selamat siang",
   "akun saya terkunci tidak bisa login", "terima kasih",
+  // General questions next to Nusa Bank products; declined unless the assistant's scope is widened.
+  "tabungan saya dijamin LPS sampai berapa?", "bunga deposito kena pajak berapa persen?",
+  "perjanjian KPR pakai meterai berapa?", "token PLN biasanya masuk berapa lama?",
 ];
 const CHAT_HANDOFF = ["saya mau bicara dengan petugas", "tolong blokir kartu saya, hilang", "ada transaksi mencurigakan di rekening saya"];
 

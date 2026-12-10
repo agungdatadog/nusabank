@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { MongoClient, type Collection } from "mongodb";
 import { config } from "./config";
+import type { ScopeChange, ScopeDoc } from "./scope";
 
 // The mongodb driver is traced by the injected tracer, which also tags each command
 // with the trace context (DD_DBM_PROPAGATION_MODE=full) for DBM <-> APM.
@@ -32,10 +33,12 @@ export interface Session {
 }
 
 let sessions: Collection<Session>;
+let settings: Collection<ScopeDoc>;
 
 export async function connect(): Promise<void> {
   await client.connect();
   sessions = client.db(config.mongo.database).collection<Session>("sessions");
+  settings = client.db(config.mongo.database).collection<ScopeDoc>("settings");
   await sessions.createIndex({ cif: 1, created_at: -1 });
 }
 
@@ -75,3 +78,17 @@ export const messageView = (m: Message) => ({ id: m.id, role: m.role, content: m
 export const sessionView = (s: Session) => ({
   id: s._id, status: s.status, messages: s.messages.map(messageView), created_at: s.created_at.toISOString(),
 });
+
+export function findScope(): Promise<ScopeDoc | null> {
+  return settings.findOne({ _id: "assistant_scope" });
+}
+
+export async function saveScope(change: ScopeChange): Promise<ScopeDoc> {
+  const now = new Date();
+  const doc: ScopeDoc = {
+    _id: "assistant_scope", scope: change.scope, changed_by: change.changed_by, reason: change.reason, changed_at: now,
+    auto_revert_at: change.scope === "nusabank" ? null : new Date(now.getTime() + change.auto_revert_after_minutes * 60_000),
+  };
+  await settings.replaceOne({ _id: "assistant_scope" }, doc, { upsert: true });
+  return doc;
+}

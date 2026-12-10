@@ -1181,6 +1181,43 @@ paths:
         '502': { $ref: '#/components/responses/PartnerError' }
 
   # ──────────────────────────────── ai-agent ───────────────────────────────
+  /internal/assistant/scope:
+    get:
+      tags: [chat-service]
+      operationId: internalGetAssistantScope
+      summary: Current assistant scope (cluster-only; admin-service is the caller)
+      security: []
+      responses:
+        '200':
+          description: Current scope; a widened scope past auto_revert_at reads as nusabank
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantScope' }
+    put:
+      tags: [chat-service]
+      operationId: internalSetAssistantScope
+      summary: Set the scope chat-service sends to ai-agent with every turn
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, changed_by]
+              properties:
+                scope: { $ref: '#/components/schemas/AssistantScopeName' }
+                changed_by: { type: string }
+                reason: { type: string, maxLength: 200 }
+                auto_revert_after_minutes: { type: integer, minimum: 5, maximum: 480, default: 120 }
+      responses:
+        '200':
+          description: The scope in its new state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantScope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
   /internal/agent/respond:
     post:
       tags: [ai-agent]
@@ -1406,6 +1443,51 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+
+  /api/admin/assistant/scope:
+    get:
+      tags: [admin-service]
+      operationId: adminGetAssistantScope
+      summary: Current scope of the virtual assistant
+      security:
+        - operatorJwt: []
+      responses:
+        '200':
+          description: Current scope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantScope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+    put:
+      tags: [admin-service]
+      operationId: adminSetAssistantScope
+      summary: Widen or restore the virtual assistant's scope (EP3 Workflow Automation target)
+      description: |
+        Run from the "Asisten Virtual" dashboard through the "Perluas cakupan asisten" and
+        "Kembalikan cakupan asisten" workflows. Audited as ASSISTANT_SCOPE_CHANGE.
+      security:
+        - operatorJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope]
+              properties:
+                scope: { $ref: '#/components/schemas/AssistantScopeName' }
+                reason: { type: string, maxLength: 200 }
+                auto_revert_after_minutes: { type: integer, minimum: 5, maximum: 480, default: 120 }
+      responses:
+        '200':
+          description: The scope in its new state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantScope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '502': { $ref: '#/components/responses/PartnerError' }
 
   /api/admin/audit-log:
@@ -2256,6 +2338,25 @@ components:
           type: boolean
           description: false while operations has taken the biller out of service (shown greyed out)
         unavailable_since: { type: string, format: date-time }
+    AssistantScopeName:
+      type: string
+      enum: [nusabank, umum]
+      default: nusabank
+      description: |
+        Which questions the assistant answers. nusabank: Nusa Bank services only (default).
+        umum: also general questions about banking, investment, tax and the economy in Indonesia.
+    AssistantScope:
+      type: object
+      required: [scope]
+      properties:
+        scope: { $ref: '#/components/schemas/AssistantScopeName' }
+        reason: { type: string }
+        changed_by: { type: string, description: 'Operator who last changed the scope', examples: ['ops.otomasi'] }
+        changed_at: { type: string, format: date-time }
+        auto_revert_at:
+          type: string
+          format: date-time
+          description: When a widened scope returns to nusabank if nobody does it first
     BillerAvailability:
       type: object
       required: [code, name, available]
@@ -2400,6 +2501,7 @@ components:
         history:
           type: array
           items: { $ref: '#/components/schemas/ChatMessage' }
+        assistant_scope: { $ref: '#/components/schemas/AssistantScopeName' }
     AgentResponse:
       type: object
       required: [reply]

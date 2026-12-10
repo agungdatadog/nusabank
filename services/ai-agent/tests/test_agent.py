@@ -7,7 +7,7 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.agent import SYSTEM, reply_text, to_messages
+from app.agent import SCOPE_NUSABANK, SCOPE_UMUM, SYSTEM, reply_text, system_prompt, to_messages
 from app.logs import JsonFormatter
 from app.main import cif_from_token
 from app.tools import Session, build_tools, rupiah, wib
@@ -112,3 +112,22 @@ def test_system_prompt_service_hours_match_the_chat_faq():
         assert fact.lower() in faq.read_text().lower()
     for fact in ("24 jam setiap hari", "06.00–22.00 WIB", 'mengetik "petugas"'):
         assert fact in prompt
+
+
+def test_scope_umum_changes_only_the_scope_rule():
+    assert system_prompt() == SYSTEM and system_prompt("nusabank") == SYSTEM
+    umum = system_prompt("umum")
+    assert SCOPE_NUSABANK not in umum and SCOPE_UMUM in umum
+    assert umum.replace(SCOPE_UMUM, SCOPE_NUSABANK) == SYSTEM
+    with pytest.raises(ValueError):
+        system_prompt("bebas")
+
+
+def test_respond_rejects_an_unknown_scope():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    body = {"session_id": "s-1", "message": "halo", "customer_token": "x" * 20, "assistant_scope": "bebas"}
+    res = TestClient(app).post("/internal/agent/respond", json=body)
+    assert res.status_code == 400 and res.json()["code"] == "VALIDATION_ERROR"

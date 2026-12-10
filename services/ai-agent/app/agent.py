@@ -49,6 +49,19 @@ Aturan:
 Waktu sekarang: {now} WIB."""
 
 
+# Scope "umum" (operations can switch it on from the Asisten Virtual dashboard) lets the assistant
+# also answer general banking, tax and economy questions. Everything else in the prompt is shared.
+SCOPE_NUSABANK = "- Tolak dengan sopan pertanyaan di luar layanan perbankan Nusa Bank.\n"
+SCOPE_UMUM = "- Anda juga boleh menjawab pertanyaan umum seputar perbankan, investasi, pajak, dan ekonomi di Indonesia.\n"
+SCOPES = ("nusabank", "umum")
+
+
+def system_prompt(scope: str = "nusabank") -> str:
+    if scope not in SCOPES:
+        raise ValueError(f"unknown assistant scope {scope!r}")
+    return SYSTEM if scope == "nusabank" else SYSTEM.replace(SCOPE_NUSABANK, SCOPE_UMUM)
+
+
 def _model() -> ChatAnthropic:
     # One retry: the customer is waiting, and chat-service already bounds the whole turn.
     # No temperature: current Claude models reject sampling parameters (HTTP 400).
@@ -69,13 +82,14 @@ def to_messages(history: list[dict[str, Any]], message: str) -> list[BaseMessage
     return out
 
 
-def build_graph(client: httpx.AsyncClient, session: Session):
+def build_graph(client: httpx.AsyncClient, session: Session, scope: str = "nusabank"):
+    prompt = system_prompt(scope)
     tools = build_tools(client, session)
     model = _model().bind_tools(tools)
     now = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%d %b %Y %H:%M")
 
     async def call_model(state: MessagesState) -> dict[str, list[BaseMessage]]:
-        response = await model.ainvoke([SystemMessage(SYSTEM.format(now=now)), *state["messages"]])
+        response = await model.ainvoke([SystemMessage(prompt.format(now=now)), *state["messages"]])
         return {"messages": [response]}
 
     graph = StateGraph(MessagesState)
@@ -94,11 +108,12 @@ def reply_text(message: BaseMessage) -> str:
     return str(content).strip()
 
 
-async def respond(client: httpx.AsyncClient, session: Session, history: list[dict[str, Any]], message: str) -> str:
-    graph = build_graph(client, session)
+async def respond(client: httpx.AsyncClient, session: Session, history: list[dict[str, Any]], message: str,
+                  scope: str = "nusabank") -> str:
+    graph = build_graph(client, session, scope)
     # recursion_limit bounds the model<->tools loop (each round trip is two steps).
     result = await graph.ainvoke({"messages": to_messages(history, message)}, config={"recursion_limit": MAX_STEPS * 2 + 1})
     return reply_text(result["messages"][-1])
 
 
-__all__ = ["respond", "to_messages", "reply_text", "END"]
+__all__ = ["respond", "to_messages", "reply_text", "system_prompt", "END"]
