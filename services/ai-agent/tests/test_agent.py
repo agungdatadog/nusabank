@@ -35,6 +35,15 @@ def test_system_prompt_formats_and_trusts_earlier_answers():
     assert "jangan\n  mengoreksi" in prompt and "pesan nasabah\n  terakhir" in prompt
 
 
+def test_system_prompt_lists_the_real_app_menus():
+    # Without the list the model invented "menu Bantuan", an official website, and e-Statement under
+    # "Rekening"/"Mutasi". Names must match the frontend nav (services/frontend/src/i18n.tsx nav.*).
+    prompt = SYSTEM.format(now="10 Dec 2026 09:00")
+    for menu in ("Beranda", "Transfer", "Riwayat Transfer", "Top Up & Tagihan", "Pinjaman", "Poin"):
+        assert menu in prompt
+    assert "e-Statement" in prompt and "situs web" in prompt
+
+
 def test_reply_text_joins_anthropic_blocks():
     assert reply_text(AIMessage(content=[{"type": "text", "text": "Saldo "}, {"type": "text", "text": "Anda"}])) == "Saldo Anda"
 
