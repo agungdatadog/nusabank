@@ -108,6 +108,7 @@ resource "datadog_sensitive_data_scanner_rule" "customer_data" {
   is_enabled  = true
   namespaces  = [each.value.namespace]
   pattern     = each.value.pattern
+  priority    = 2 # High (1 Critical … 5 Info): orders findings on the SDS summary page
   tags        = ["sensitive_data:${each.value.key}", "sensitive_data_category:customer_data"]
 
   text_replacement {
