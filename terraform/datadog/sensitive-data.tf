@@ -103,9 +103,10 @@ resource "datadog_sensitive_data_scanner_group" "customer_data_redact" {
 resource "datadog_sensitive_data_scanner_rule" "customer_data" {
   for_each = local.customer_data_rule_instances
 
-  group_id            = each.value.group_id
-  name                = each.value.name
-  description         = each.value.description
+  group_id = each.value.group_id
+  # A library rule must keep the library's own name and description.
+  name                = try(each.value.standard, false) ? data.datadog_sensitive_data_scanner_standard_pattern.email.name : each.value.name
+  description         = try(each.value.standard, false) ? data.datadog_sensitive_data_scanner_standard_pattern.email.description : each.value.description
   is_enabled          = true
   namespaces          = [each.value.namespace]
   pattern             = try(each.value.standard, false) ? null : each.value.pattern
