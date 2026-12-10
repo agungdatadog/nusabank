@@ -1,6 +1,7 @@
 # EP3 Protect & Evolve: customer data leaking into logs, found and redacted by Sensitive Data Scanner,
 # then masked by the Datadog Agent before it leaves the cluster.
-# The leak is tools/scenarios/customer-detail-logging.sh (auth-service, OFF by default): customer.*
+# The leak is auth-service's LOG_CUSTOMER_DETAILS (OFF by default; button 0, or
+# tools/scenarios/customer-detail-logging.sh): customer.*
 # attributes with NIK, birth date, mother's maiden name, phone and email.
 #
 # Two scanning groups with the same rules, scoped to auth-service logs:
@@ -160,8 +161,33 @@ locals {
     ]
   }
 
-  # layer: "sds" enables/disables the "redaksi" group; "agent" calls admin-service.
+  # layer: "sds" enables/disables the "redaksi" group; "agent" and "leak" call admin-service.
+  data_protection_admin_path = {
+    agent = "/api/admin/data-protection/agent-redaction"
+    leak  = "/api/admin/diagnostics/customer-detail-logging"
+  }
+  data_protection_change = {
+    sds   = { resource = "sensitive-data-scanner:nusa-bank-data-nasabah", setting = "redaction" }
+    agent = { resource = "datadog-agent:log-processing-rules", setting = "redaction" }
+    leak  = { resource = "auth-service:LOG_CUSTOMER_DETAILS", setting = "customer_detail_logging" }
+  }
   data_protection = {
+    leak_on = {
+      name    = "[Nusa Bank] Aktifkan log detail nasabah (auth-service)"
+      desc    = "Digital Channels: turns on detailed customer logging in auth-service (LOG_CUSTOMER_DETAILS; its pods roll, ~1 min) to troubleshoot onboarding, and records a change event. Logs then carry customer personal data."
+      layer   = "leak"
+      enabled = true
+      title   = "Log detail nasabah diaktifkan di auth-service"
+      message = "{{ Source.initiator.name }} mengaktifkan log detail nasabah di nusabank-auth (LOG_CUSTOMER_DETAILS=true) untuk menelusuri kendala onboarding. Pod auth-service diperbarui bergiliran."
+    }
+    leak_off = {
+      name    = "[Nusa Bank] Matikan log detail nasabah (auth-service)"
+      desc    = "Turns detailed customer logging in auth-service off again (its pods roll, ~1 min), and records a change event."
+      layer   = "leak"
+      enabled = false
+      title   = "Log detail nasabah dimatikan di auth-service"
+      message = "{{ Source.initiator.name }} mematikan log detail nasabah di nusabank-auth (LOG_CUSTOMER_DETAILS dihapus). Pod auth-service diperbarui bergiliran."
+    }
     sds_on = {
       name    = "[Nusa Bank] Redaksi data nasabah di Datadog (SDS)"
       desc    = "Security: Sensitive Data Scanner starts redacting customer personal data (NIK, birth date, mother's maiden name, phone, email) in auth-service logs as they arrive in Datadog, and records a change event."
@@ -233,7 +259,7 @@ resource "datadog_workflow_automation" "data_protection" {
         connectionLabel = "INTEGRATION_NUSABANK_OPS"
         parameters = [
           { name = "verb", value = "PUT" },
-          { name = "url", value = "${var.base_url}/api/admin/data-protection/agent-redaction" },
+          { name = "url", value = "${var.base_url}${try(local.data_protection_admin_path[each.value.layer], "")}" },
           { name = "requestHeaders", value = [{ key = "Content-Type", value = ["application/json"] }] },
           { name = "body", value = jsonencode({ enabled = each.value.enabled, reason = "Dijalankan oleh {{ Source.initiator.name }} dari dashboard Perlindungan Data Nasabah" }) },
           { name = "responseParsing", value = "json" },
@@ -252,15 +278,12 @@ resource "datadog_workflow_automation" "data_protection" {
             category = "change"
             title    = each.value.title
             message  = each.value.message
-            tags     = ["env:demo", "service:nusabank-auth", "team:nusabank", "data_protection:${each.value.layer}"]
+            tags     = ["env:demo", "service:nusabank-auth", "team:nusabank", "${local.data_protection_change[each.value.layer].setting}:${each.value.enabled ? "on" : "off"}"]
             attributes = {
-              changed_resource = {
-                name = each.value.layer == "sds" ? "sensitive-data-scanner:nusa-bank-data-nasabah" : "datadog-agent:log-processing-rules"
-                type = "configuration"
-              }
+              changed_resource   = { name = local.data_protection_change[each.value.layer].resource, type = "configuration" }
               impacted_resources = [{ name = "nusabank-auth", type = "service" }]
-              prev_value         = { redaction = each.value.enabled ? "off" : "on" }
-              new_value          = { redaction = each.value.enabled ? "on" : "off" }
+              prev_value         = { (local.data_protection_change[each.value.layer].setting) = each.value.enabled ? "off" : "on" }
+              new_value          = { (local.data_protection_change[each.value.layer].setting) = each.value.enabled ? "on" : "off" }
               author             = { name = "{{ Source.initiator.name }}", type = "user" }
             }
           } } }) },
@@ -298,6 +321,12 @@ resource "datadog_dashboard" "data_protection" {
           font_size        = "14"
           text_align       = "left"
           show_tick        = false
+        }
+      }
+      widget {
+        run_workflow_definition {
+          title       = "0 · Aktifkan log detail nasabah (auth-service)"
+          workflow_id = datadog_workflow_automation.data_protection["leak_on"].id
         }
       }
       widget {
@@ -431,6 +460,12 @@ resource "datadog_dashboard" "data_protection" {
       title       = "Reset latihan"
       layout_type = "ordered"
 
+      widget {
+        run_workflow_definition {
+          title       = "Matikan log detail nasabah"
+          workflow_id = datadog_workflow_automation.data_protection["leak_off"].id
+        }
+      }
       widget {
         run_workflow_definition {
           title       = "Matikan redaksi SDS"

@@ -1,4 +1,5 @@
-# EP3 agent-side redaction. admin-service sets these rules as DD_LOGS_CONFIG_PROCESSING_RULES on the
+# EP3 customer data in logs: auth-service's leak switch and agent-side redaction.
+# admin-service sets these rules as DD_LOGS_CONFIG_PROCESSING_RULES on the
 # node Agent of the DatadogAgent resource (PUT /api/admin/data-protection/agent-redaction, run from the
 # "Perlindungan Data Nasabah" dashboard), so the Agent masks customer data before logs leave the
 # cluster. Rules match the JSON key, not the bare value: 16-digit account numbers and trace IDs must
@@ -49,3 +50,30 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: admin-service-agent-redaction
+---
+# The leak switch: LOG_CUSTOMER_DETAILS on the auth-service Deployment only
+# (PUT /api/admin/diagnostics/customer-detail-logging).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: admin-service-customer-detail-logging
+  namespace: nusabank
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["auth-service"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-service-customer-detail-logging
+  namespace: nusabank
+subjects:
+  - kind: ServiceAccount
+    name: admin-service
+    namespace: nusabank
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: admin-service-customer-detail-logging

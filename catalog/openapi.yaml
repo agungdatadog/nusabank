@@ -1535,6 +1535,51 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '502': { $ref: '#/components/responses/PartnerError' }
 
+  /api/admin/diagnostics/customer-detail-logging:
+    get:
+      tags: [admin-service]
+      operationId: adminGetCustomerDetailLogging
+      summary: Whether auth-service logs customers' personal data (LOG_CUSTOMER_DETAILS)
+      security:
+        - operatorJwt: []
+      responses:
+        '200':
+          description: Current state, read from the auth-service Deployment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerDetailLogging' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+    put:
+      tags: [admin-service]
+      operationId: adminSetCustomerDetailLogging
+      summary: Turn auth-service's detailed customer logging on or off (EP3 Workflow Automation target)
+      description: |
+        Sets or removes LOG_CUSTOMER_DETAILS on the auth-service Deployment; its pods roll (~1 min).
+        No rollout when already in the requested state. Run from the "Perlindungan Data Nasabah"
+        dashboard. Audited as CUSTOMER_DETAIL_LOGGING_CHANGE.
+      security:
+        - operatorJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: The state just written; the rollout continues in the background
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerDetailLogging' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+
   /api/admin/audit-log:
     get:
       tags: [admin-service]
@@ -2411,6 +2456,12 @@ components:
           type: array
           description: Names of the Agent mask_sequences rules (empty when disabled)
           items: { type: string, examples: ['mask_nik'] }
+        changed_by: { type: string, description: 'Operator who made this change (PUT only)', examples: ['ops.otomasi'] }
+    CustomerDetailLogging:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
         changed_by: { type: string, description: 'Operator who made this change (PUT only)', examples: ['ops.otomasi'] }
     BillerAvailability:
       type: object

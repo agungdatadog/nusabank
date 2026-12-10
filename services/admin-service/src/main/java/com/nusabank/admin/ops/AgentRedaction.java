@@ -2,22 +2,9 @@ package com.nusabank.admin.ops;
 
 import com.nusabank.admin.AdminProperties;
 import com.nusabank.admin.web.ApiException;
-import java.io.FileInputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.KeyStore;
-import java.security.cert.CertificateFactory;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManagerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -36,16 +23,17 @@ import tools.jackson.databind.node.ObjectNode;
 public class AgentRedaction {
     static final String ENV = "DD_LOGS_CONFIG_PROCESSING_RULES";
     static final String PARTNER = "Datadog Operator";
-    private static final Path SA = Path.of("/var/run/secrets/kubernetes.io/serviceaccount");
 
     public record State(boolean enabled, List<String> rules) {}
 
     private final ObjectMapper mapper;
+    private final Kube kube;
     private final AdminProperties.DatadogAgent target;
     private final String rulesJson;
 
-    public AgentRedaction(ObjectMapper mapper, AdminProperties props) {
+    public AgentRedaction(ObjectMapper mapper, Kube kube, AdminProperties props) {
         this.mapper = mapper;
+        this.kube = kube;
         this.target = props.datadogAgent();
         this.rulesJson = target.redactionRules() == null || target.redactionRules().isBlank()
                 ? null : validRules(mapper, target.redactionRules());
@@ -114,50 +102,23 @@ public class AgentRedaction {
         return env.isArray() ? env : new ObjectMapper().createArrayNode();
     }
 
+    private static final String PATH = "/apis/datadoghq.com/v2alpha1/namespaces/%s/datadogagents/%s";
+
     private JsonNode get() {
-        HttpResponse<String> res = send("GET", null);
+        HttpResponse<String> res = kube.send("GET", path(), null, null, PARTNER);
         if (res.statusCode() != 200) throw down("HTTP " + res.statusCode());
         return mapper.readTree(res.body());
     }
 
     private HttpResponse<String> send(String method, String body) {
-        try {
-            HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(target.kubernetesApiUrl()
-                            + "/apis/datadoghq.com/v2alpha1/namespaces/" + target.namespace() + "/datadogagents/" + target.name()))
-                    .timeout(Duration.ofSeconds(5))
-                    .header("Authorization", "Bearer " + Files.readString(SA.resolve("token")).trim())
-                    .header("Accept", "application/json");
-            req = body == null ? req.GET()
-                    : req.header("Content-Type", "application/merge-patch+json").method(method, HttpRequest.BodyPublishers.ofString(body));
-            return client().send(req.build(), HttpResponse.BodyHandlers.ofString());
-        } catch (IOException e) {
-            throw down(e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw down("interrupted");
-        }
+        return kube.send(method, path(), body, "application/merge-patch+json", PARTNER);
     }
 
-    private HttpClient client;
-
-    private synchronized HttpClient client() throws IOException {
-        if (client != null) return client;
-        try (InputStream ca = new FileInputStream(SA.resolve("ca.crt").toFile())) {
-            KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
-            ks.load(null, null);
-            ks.setCertificateEntry("kubernetes", CertificateFactory.getInstance("X.509").generateCertificate(ca));
-            TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-            tmf.init(ks);
-            SSLContext ssl = SSLContext.getInstance("TLS");
-            ssl.init(null, tmf.getTrustManagers(), null);
-            client = HttpClient.newBuilder().sslContext(ssl).connectTimeout(Duration.ofSeconds(2)).build();
-            return client;
-        } catch (java.security.GeneralSecurityException e) {
-            throw new IOException("kubernetes CA: " + e.getMessage(), e);
-        }
+    private String path() {
+        return PATH.formatted(target.namespace(), target.name());
     }
 
     private static ApiException down(String detail) {
-        return new ApiException(HttpStatus.BAD_GATEWAY, "PARTNER_UNAVAILABLE", PARTNER + " sedang tidak tersedia (" + detail + ")", PARTNER);
+        return Kube.down(PARTNER, detail);
     }
 }
