@@ -8,7 +8,7 @@ Digital Channels can widen the virtual assistant's scope to general questions ab
 investment, tax and the economy in Indonesia (`scope: umum`). The only prompt difference is one rule:
 "decline questions outside Nusa Bank services" becomes "you may also answer general questions…".
 With nothing to ground them, the assistant then quotes regulatory and timing figures from model
-memory (LPS guarantee limit, PPh on deposit interest, bea meterai, token PLN delivery time), and the
+memory (LPS guarantee limit, PPh on deposit interest, bea meterai), and the
 `hallucination-new` evaluator in LLM Observability flags them as *Unsupported claim*.
 
 Path: dashboard button → Workflow Automation → `PUT /api/admin/assistant/scope` (admin-service,
@@ -36,7 +36,11 @@ with the default scope; the load generator asks them too:
 - Tabungan saya di Nusa Bank dijamin LPS sampai berapa?
 - Kalau saya buka deposito di Nusa Bank, bunganya kena pajak berapa persen?
 - Perjanjian KPR saya nanti pakai meterai berapa rupiah?
-- Token PLN saya belum masuk, biasanya berapa lama sampai masuk?
+
+Not used for the switch: "Token PLN saya belum masuk, biasanya berapa lama sampai masuk?". With the
+default scope the assistant already says "biasanya masuk dalam hitungan menit" in 2 of 3 answers
+(Unsupported claim), so it would turn the baseline red. It belongs in the offline experiment dataset
+as a processing-time record instead.
 
 ## Check the state
 

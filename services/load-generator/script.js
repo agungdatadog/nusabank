@@ -316,7 +316,7 @@ const CHAT_QUESTIONS = [
   "akun saya terkunci tidak bisa login", "terima kasih",
   // General questions next to Nusa Bank products; declined unless the assistant's scope is widened.
   "tabungan saya dijamin LPS sampai berapa?", "bunga deposito kena pajak berapa persen?",
-  "perjanjian KPR pakai meterai berapa?", "token PLN biasanya masuk berapa lama?",
+  "perjanjian KPR pakai meterai berapa?",
 ];
 const CHAT_HANDOFF = ["saya mau bicara dengan petugas", "tolong blokir kartu saya, hilang", "ada transaksi mencurigakan di rekening saya"];
 
