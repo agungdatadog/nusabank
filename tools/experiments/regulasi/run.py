@@ -164,20 +164,52 @@ def figures_without_source(input_data, output_data, expected_output):
                                       else "Figures with no source: " + ", ".join(sorted(unsourced))))
 
 
-def retrying(evaluator_cls):
-    """RemoteEvaluator that retries when the backend returns no verdict (seen under load: HTTP 200 with
-    no value, reasoning or assessment, which the SDK records silently as a missing metric)."""
+JUDGE_TIMEOUT_S = 60.0
+
+
+def longer_judge_timeout(dne_client, seconds: float = JUDGE_TIMEOUT_S) -> None:
+    """ddtrace 4.17.2 calls the judge's /infer endpoint with its generic 10 s HTTP timeout. The trace-scope
+    hallucination judge (a reasoning model) regularly takes longer, and the SDK then records no verdict.
+    Give judge calls more time; everything else keeps the SDK default."""
+    original = dne_client.request
+
+    def request(method, path, body=None, timeout=None, **kw):
+        if "/evaluators/" in path and path.endswith("/infer"):
+            timeout = max(timeout or 0, seconds)
+        return original(method, path, body, **kw) if timeout is None else original(method, path, body, timeout, **kw)
+
+    dne_client.request = request
+
+
+def _transient(err: Exception) -> bool:
+    """Timeouts, dropped connections and HTTP 5xx/429 from the judge; not structured evaluator errors."""
+    if type(err).__name__ == "RemoteEvaluatorError":
+        return False
+    text = f"{type(err).__name__} {err}".lower()
+    return any(k in text for k in ("timed out", "timeout", "connection", "http 5", "http 429", "http 408"))
+
+
+def retrying(evaluator_cls, attempts: int = 4):
+    """RemoteEvaluator that retries when the judge times out or answers without a verdict, so a run never
+    ends with silent gaps in the hallucination column."""
 
     class Retrying(evaluator_cls):
         def evaluate(self, context):
             import time
 
-            for attempt in range(4):
-                result = super().evaluate(context)
-                if result is not None:
-                    return result
+            last = "no verdict"
+            for attempt in range(attempts):
+                try:
+                    result = super().evaluate(context)
+                except Exception as err:
+                    if not _transient(err) or attempt == attempts - 1:
+                        raise
+                    last = repr(err)
+                else:
+                    if result is not None:
+                        return result
                 time.sleep(2 * (attempt + 1))
-            raise RuntimeError(f"{self.name}: no verdict after 4 attempts")
+            raise RuntimeError(f"{self.name}: no verdict after {attempts} attempts ({last})")
 
     return Retrying
 
@@ -218,6 +250,7 @@ def main() -> None:
                                    description=dataset.DESCRIPTION, records=dataset.records())
         print(f"dataset {dataset.DATASET_NAME}: created ({len(dataset.RECORDS)} records)")
 
+    longer_judge_timeout(LLMObs._instance._dne_client)
     Remote = retrying(RemoteEvaluator)
     evaluators = [
         Remote(eval_name="hallucination-new", transform_fn=hallucination_context),

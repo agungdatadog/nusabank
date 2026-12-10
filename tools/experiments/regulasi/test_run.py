@@ -53,6 +53,55 @@ def test_remote_evaluator_reports_an_error_instead_of_a_silent_gap(monkeypatch):
         run.retrying(Empty)().evaluate(None)
 
 
+def test_remote_evaluator_retries_judge_timeouts(monkeypatch):
+    calls = []
+
+    class TimedOutError(Exception):
+        pass
+
+    class Slow:
+        name = "hallucination-new"
+
+        def evaluate(self, context):
+            calls.append(1)
+            if len(calls) < 3:
+                raise TimedOutError("request timed out")
+            return "Agreement"
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    assert run.retrying(Slow)().evaluate(None) == "Agreement" and len(calls) == 3
+
+
+def test_remote_evaluator_does_not_retry_real_errors(monkeypatch):
+    calls = []
+
+    class Broken:
+        name = "hallucination-new"
+
+        def evaluate(self, context):
+            calls.append(1)
+            raise ValueError("bad template")
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    with pytest.raises(ValueError):
+        run.retrying(Broken)().evaluate(None)
+    assert len(calls) == 1
+
+
+def test_judge_calls_get_a_longer_timeout_and_others_do_not():
+    seen = []
+
+    class Client:
+        def request(self, method, path, body=None, timeout=10.0):
+            seen.append((path, timeout))
+
+    c = Client()
+    run.longer_judge_timeout(c, seconds=60)
+    c.request("POST", "/api/unstable/llm-obs/v1/evaluators/hallucination-new/infer", {})
+    c.request("GET", "/api/unstable/llm-obs/v1/datasets")
+    assert seen == [("/api/unstable/llm-obs/v1/evaluators/hallucination-new/infer", 60), ("/api/unstable/llm-obs/v1/datasets", 10.0)]
+
+
 def test_hallucination_context_has_the_spans_the_template_reads():
     out = {"answer": "Saldo Anda Rp1.000.000.", "scope": "umum", "now": "22 Dec 2026 10:00",
            "tool_calls": ["get_accounts"], "tool_results": ["- Tabungan: Rp1.000.000"]}
