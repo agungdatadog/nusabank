@@ -3,6 +3,7 @@
 # address on login/profile; NIK, birth date, mother's maiden name on e-KYC) under "customer.*".
 # Sensitive Data Scanner finds it (group "Nusa Bank - Data Nasabah"); the dashboard
 # "[Nusa Bank] Perlindungan Data Nasabah" then redacts it in Datadog, then at the Agent.
+# Same switch as the dashboard's button 0 (admin-service PUT /api/admin/diagnostics/customer-detail-logging).
 # Run:   tools/scenarios/customer-detail-logging.sh on
 # Stop:  tools/scenarios/customer-detail-logging.sh off
 # Either way is a rolling restart of auth-service (~1 min), recorded as a deployment in Change Tracking.

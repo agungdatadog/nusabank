@@ -44,15 +44,17 @@ public class AdminController {
     private final Downstreams downstreams;
     private final StatsDClient statsd;
     private final AgentRedaction agentRedaction;
+    private final CustomerDetailLogging customerDetailLogging;
 
     public AdminController(OperatorService operators, JwtIssuer issuer, AuditLog audit, Downstreams downstreams, StatsDClient statsd,
-                           AgentRedaction agentRedaction) {
+                           AgentRedaction agentRedaction, CustomerDetailLogging customerDetailLogging) {
         this.operators = operators;
         this.issuer = issuer;
         this.audit = audit;
         this.downstreams = downstreams;
         this.statsd = statsd;
         this.agentRedaction = agentRedaction;
+        this.customerDetailLogging = customerDetailLogging;
     }
 
     public record LoginRequest(String username, String password) {}
@@ -242,6 +244,35 @@ public class AdminController {
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("enabled", result.enabled());
         out.put("rules", result.rules());
+        out.put("changed_by", op);
+        return out;
+    }
+
+    public record CustomerDetailLoggingRequest(Boolean enabled, String reason) {}
+
+    @GetMapping("/diagnostics/customer-detail-logging")
+    Map<String, Object> customerDetailLogging() {
+        return Map.of("enabled", customerDetailLogging.current());
+    }
+
+    /**
+     * Turns auth-service's detailed customer logging on or off (LOG_CUSTOMER_DETAILS on its Deployment;
+     * the pods roll). Run from the Perlindungan Data Nasabah dashboard, as ops.otomasi.
+     */
+    @PutMapping("/diagnostics/customer-detail-logging")
+    Map<String, Object> setCustomerDetailLogging(@RequestBody CustomerDetailLoggingRequest body, HttpServletRequest req) {
+        if (body == null || body.enabled() == null) throw ApiException.badRequest("enabled is required");
+        String reason = body.reason() == null ? "" : body.reason().trim();
+        if (reason.length() > 200) throw ApiException.badRequest("reason must be at most 200 characters");
+        String op = operator(req);
+        String state = body.enabled() ? "on" : "off";
+        Spans.tagRoot("customer_detail_logging.enabled", state);
+        boolean now = customerDetailLogging.set(body.enabled());
+        audit.record(op, "CUSTOMER_DETAIL_LOGGING_CHANGE", reason.isEmpty() ? state : state + ": " + reason);
+        statsd.incrementCounter("nusabank.admin.customer_detail_logging_change.count", "state:" + state, "operator:" + op);
+        log.info("customer detail logging changed operator={} enabled={} reason={}", op, now, reason);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("enabled", now);
         out.put("changed_by", op);
         return out;
     }
