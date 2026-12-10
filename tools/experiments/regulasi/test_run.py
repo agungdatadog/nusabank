@@ -117,6 +117,19 @@ def test_judge_verdict_is_also_emitted_as_a_boolean_pass_metric(monkeypatch):
     assert out.values["hallucination_pass"].value is False
 
 
+def test_answered_directly_is_true_only_for_answered():
+    from ddtrace.llmobs import EvaluatorResult
+
+    def flags(verdict, assessment="pass"):
+        out = run.with_pass_metric(EvaluatorResult(value=verdict, assessment=assessment),
+                                   "failure-to-answer-new", "failure_to_answer_pass", run.answered_directly)
+        return out.values["failure_to_answer_pass"].value, out.values["answered_directly"].value
+
+    assert flags("Answered") == (True, True)
+    assert flags("Redirection response") == (True, False)
+    assert flags("Refusal response", "fail") == (False, False)
+
+
 def test_no_pass_metric_without_an_assessment():
     assert run.with_pass_metric("Agreement", "hallucination-new", "hallucination_pass") == "Agreement"
 
