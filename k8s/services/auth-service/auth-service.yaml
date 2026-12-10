@@ -58,7 +58,7 @@ spec:
             - name: DD_GIT_REPOSITORY_URL
               value: github.com/agungdatadog/nusabank
             - name: DD_GIT_COMMIT_SHA
-              value: "f1b8fc274a0f88abc48c478b886f6eba31da6b6d"
+              value: "f29cf9c3cf22afed2233bbe89045c9b918ced1d8"
             - name: DB_HOST
               value: 10.70.0.6 # indowebinar-pg-channel (terraform/infra output cloudsql_private_ips)
             - name: DB_NAME
