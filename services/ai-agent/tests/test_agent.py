@@ -1,8 +1,10 @@
 import asyncio
 import json
 import logging
+from pathlib import Path
 
 import httpx
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.agent import SYSTEM, reply_text, to_messages
@@ -98,3 +100,15 @@ def test_json_log_nests_trace_ids():
 def test_timestamps_are_shown_in_wib():
     assert wib("2026-10-12T10:23:00Z") == "12 Okt 2026 17.23 WIB"
     assert wib("2026-10-31T18:05:00.123Z") == "1 Nov 2026 01.05 WIB"
+
+
+def test_system_prompt_service_hours_match_the_chat_faq():
+    # The FAQ responder and the agent answer the same chat; their CS hours must not drift apart.
+    faq = Path(__file__).resolve().parents[2] / "chat-service" / "src" / "faq.ts"
+    if not faq.exists():
+        pytest.skip("chat-service source not in this build context")
+    prompt = SYSTEM.format(now="10 Dec 2026 09:00")
+    for fact in ("24 jam setiap hari", "06.00–22.00 WIB", 'ketik \\"petugas\\"'):
+        assert fact.lower() in faq.read_text().lower()
+    for fact in ("24 jam setiap hari", "06.00–22.00 WIB", 'mengetik "petugas"'):
+        assert fact in prompt

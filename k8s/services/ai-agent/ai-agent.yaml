@@ -25,7 +25,7 @@ metadata:
     app.kubernetes.io/part-of: nusabank
     tags.datadoghq.com/service: nusabank-ai-agent
     tags.datadoghq.com/env: demo
-    tags.datadoghq.com/version: "0.1.5"
+    tags.datadoghq.com/version: "0.1.6"
 spec:
   replicas: 2
   selector:
@@ -40,7 +40,7 @@ spec:
     spec:
       containers:
         - name: ai-agent
-          image: asia-southeast2-docker.pkg.dev/datadog-ese-sandbox/indowebinar/ai-agent:0.1.5
+          image: asia-southeast2-docker.pkg.dev/datadog-ese-sandbox/indowebinar/ai-agent:0.1.6
           ports:
             - name: http
               containerPort: 8080
