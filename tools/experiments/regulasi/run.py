@@ -7,6 +7,9 @@ RemoteEvaluator, so offline and production verdicts come from the same judge:
 - hallucination-new (trace scope): gets the question, the answer, the assistant's system prompt and the
   tool results as a {"spans": [...]} context, the shape its template reads in production.
 - failure-to-answer-new (span scope): gets the answer as span_output.
+  Each judge also emits a boolean (hallucination_pass, failure_to_answer_pass: true = the judge's
+  assessment is pass), which Datadog aggregates as a pass rate in the experiment comparison view, plus
+  answered_directly (true only for the "answered" verdict; a hand-off to a petugas passes the judge).
 - figures_without_source (local): flags amounts, percentages and durations that appear in neither the
   tool results nor the system prompt. Deterministic, no judge call.
 
@@ -189,12 +192,43 @@ def _transient(err: Exception) -> bool:
     return any(k in text for k in ("timed out", "timeout", "connection", "http 5", "http 429", "http 408"))
 
 
-def retrying(evaluator_cls, attempts: int = 4):
+def answered_directly(result) -> dict:
+    """failure-to-answer-new counts a hand-off to a petugas ("redirection response") as a pass, which hides
+    the difference between scopes. This flag is true only when the judge's verdict is "answered"."""
+    from ddtrace.llmobs import EvaluatorResult
+
+    verdict = str(getattr(result, "value", "") or "")
+    return {"answered_directly": EvaluatorResult(value=verdict.strip().lower() == "answered",
+                                                 reasoning=f"Judge verdict: {verdict}")}
+
+
+def with_pass_metric(result, judge_label: str, pass_label: str, extra=None):
+    """Emit the judge's verdict twice: the categorical label (e.g. "unsupported claim") under the judge's
+    name, and a boolean under pass_label (true = the judge's assessment is pass). Datadog aggregates
+    boolean metrics as a pass rate, so the experiment comparison view can chart them; categorical
+    metrics only show their most common value."""
+    from ddtrace.llmobs import EvaluatorResult, MultiEvaluatorResult
+
+    assessment = getattr(result, "assessment", None)
+    if assessment not in ("pass", "fail"):
+        return result
+    flag = EvaluatorResult(value=assessment == "pass", assessment=assessment,
+                           reasoning=f"Judge verdict: {result.value}")
+    values = {judge_label: result, pass_label: flag, **(extra(result) if extra else {})}
+    return MultiEvaluatorResult(values, prefix=False)
+
+
+def retrying(evaluator_cls, attempts: int = 4, pass_label: str | None = None, extra=None):
     """RemoteEvaluator that retries when the judge times out or answers without a verdict, so a run never
-    ends with silent gaps in the hallucination column."""
+    ends with silent gaps in the hallucination column. With pass_label, also emits a boolean pass metric
+    (see with_pass_metric)."""
 
     class Retrying(evaluator_cls):
         def evaluate(self, context):
+            result = self._evaluate_with_retries(context)
+            return with_pass_metric(result, self.name, pass_label, extra) if pass_label else result
+
+        def _evaluate_with_retries(self, context):
             import time
 
             last = "no verdict"
@@ -251,10 +285,11 @@ def main() -> None:
         print(f"dataset {dataset.DATASET_NAME}: created ({len(dataset.RECORDS)} records)")
 
     longer_judge_timeout(LLMObs._instance._dne_client)
-    Remote = retrying(RemoteEvaluator)
     evaluators = [
-        Remote(eval_name="hallucination-new", transform_fn=hallucination_context),
-        Remote(eval_name="failure-to-answer-new", transform_fn=lambda c: {"span_output": c.output_data["answer"]}),
+        retrying(RemoteEvaluator, pass_label="hallucination_pass")(
+            eval_name="hallucination-new", transform_fn=hallucination_context),
+        retrying(RemoteEvaluator, pass_label="failure_to_answer_pass", extra=answered_directly)(
+            eval_name="failure-to-answer-new", transform_fn=lambda c: {"span_output": c.output_data["answer"]}),
         figures_without_source,
     ]
     version, token_holder = agent_version(), {"token": token}
