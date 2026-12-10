@@ -240,7 +240,7 @@ resource "datadog_dashboard" "assistant" {
             response_format = "event_list"
             query {
               data_source  = "event_stream"
-              query_string = "service:nusabank-ai-agent category:change"
+              query_string = "service:nusabank-ai-agent source:change_tracking"
               event_size   = "l"
             }
             columns {
