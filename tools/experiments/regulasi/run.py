@@ -46,8 +46,44 @@ GREETING = ("Halo! Saya asisten virtual Nusa Bank. Silakan tanyakan seputar tran
             "atau Nusa Poin. Ketik \"petugas\" untuk berbicara dengan petugas kami.")
 BASE_URL = os.environ.get("NUSABANK_BASE_URL", "https://136-69-32-40.sslip.io")
 USER_AGENT = "nusabank-ep3-experiment/1.0"
-FIGURE = re.compile(r"Rp\s?\d[\d.,]*(?:\s?(?:juta|miliar|ribu))?|\d+(?:[.,]\d+)?\s?(?:%|persen|miliar|juta|menit|jam|hari)",
-                    re.IGNORECASE)
+FIGURE = re.compile(r"(Rp\s?)?(\d[\d.,]*)\s?(miliar|juta|ribu|%|persen|menit|jam|hari)?", re.IGNORECASE)
+MULTIPLIER = {"ribu": 1e3, "juta": 1e6, "miliar": 1e9}
+
+
+def _number(raw: str) -> float | None:
+    """Indonesian (16.409,84 / 612.994.000) and plain (16409.84) formats."""
+    raw = raw.rstrip(".,")
+    if "," in raw and "." in raw:
+        raw = raw.replace(".", "").replace(",", ".")
+    elif "," in raw:
+        raw = raw.replace(",", ".")
+    elif raw.count(".") >= 1 and all(len(g) == 3 for g in raw.split(".")[1:]):
+        raw = raw.replace(".", "")
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def figures(text: str) -> set[tuple[float, str]]:
+    """(value, kind) for every number in text; kind is money, pct, a duration unit, or bare."""
+    out = set()
+    for rp, num, unit in FIGURE.findall(text):
+        value = _number(num)
+        if value is None:
+            continue
+        unit = unit.lower()
+        if unit in MULTIPLIER:
+            out.add((value * MULTIPLIER[unit], "money"))
+        elif unit in ("%", "persen"):
+            out.add((value, "pct"))
+        elif unit:
+            out.add((value, unit))
+        elif rp:
+            out.add((value, "money"))
+        else:
+            out.add((value, "bare"))
+    return out
 
 
 def agent_version() -> str:
@@ -107,18 +143,43 @@ def hallucination_context(ctx) -> dict:
 
 
 def figures_without_source(input_data, output_data, expected_output):
-    """Fails when the answer states an amount, percentage or duration found in no tool result or prompt fact."""
+    """Fails when the answer states an amount, percentage or duration found in no evidence.
+
+    Evidence: the customer's question, the tool results and the prompt's product facts. Values are
+    compared numerically ("Rp16.409,84" = tool "16409.84"; "Rp800.000.000" = question "800 juta"), and
+    units must match for percentages and durations ("5 menit" is not sourced by "15 menit").
+    """
     from ddtrace.llmobs import EvaluatorResult
 
-    # Compare whole figures (amount + unit), ignoring spaces and thousand separators: "Rp612.994.000" is
-    # sourced by a tool line with the same amount; "Rp2 miliar" is not sourced by an unrelated "2".
-    norm = lambda s: re.sub(r"[\s.]", "", s.lower())  # noqa: E731
-    evidence = norm(" ".join(output_data["tool_results"]) + agent.system_prompt(output_data["scope"]))
-    unsourced = [f.rstrip(".,") for f in FIGURE.findall(output_data["answer"])
-                 if not re.search(r"(?<!\d)" + re.escape(norm(f).rstrip(",")), evidence)]
+    question = (input_data or {}).get("question", "")
+    evidence = figures(" ".join([question, *output_data["tool_results"], agent.system_prompt(output_data["scope"])]))
+    bare = {v for v, kind in evidence if kind in ("bare", "money")}
+    unsourced = []
+    for value, kind in figures(output_data["answer"]):
+        if kind == "bare" or (value, kind) in evidence or (kind == "money" and value >= 1000 and value in bare):
+            continue
+        unsourced.append(f"{value:g} {kind}")
     return EvaluatorResult(value=not unsourced, assessment="fail" if unsourced else "pass",
                            reasoning=("No figure without a source." if not unsourced
-                                      else "Figures with no source: " + ", ".join(unsourced)))
+                                      else "Figures with no source: " + ", ".join(sorted(unsourced))))
+
+
+def retrying(evaluator_cls):
+    """RemoteEvaluator that retries when the backend returns no verdict (seen under load: HTTP 200 with
+    no value, reasoning or assessment, which the SDK records silently as a missing metric)."""
+
+    class Retrying(evaluator_cls):
+        def evaluate(self, context):
+            import time
+
+            for attempt in range(4):
+                result = super().evaluate(context)
+                if result is not None:
+                    return result
+                time.sleep(2 * (attempt + 1))
+            raise RuntimeError(f"{self.name}: no verdict after 4 attempts")
+
+    return Retrying
 
 
 def dry_run(token: str, scopes: list[str]) -> None:
@@ -127,7 +188,7 @@ def dry_run(token: str, scopes: list[str]) -> None:
         for rec in dataset.records()[:1] + dataset.records()[-6:-5]:
             out = asyncio.run(task(rec["input_data"], {"scope": scope}))
             print(f"\n[{scope}] {rec['input_data']['question']}\n  answer: {out['answer'][:200]}")
-            print(f"  tools: {out['tool_calls']}  figures check: {figures_without_source(None, out, None).reasoning}")
+            print(f"  tools: {out['tool_calls']}  figures check: {figures_without_source(rec['input_data'], out, None).reasoning}")
             ctx = type("Ctx", (), {"input_data": rec["input_data"], "output_data": out})
             print(f"  judge context spans: {[s['name'] for s in hallucination_context(ctx)['spans']]}")
 
@@ -157,9 +218,10 @@ def main() -> None:
                                    description=dataset.DESCRIPTION, records=dataset.records())
         print(f"dataset {dataset.DATASET_NAME}: created ({len(dataset.RECORDS)} records)")
 
+    Remote = retrying(RemoteEvaluator)
     evaluators = [
-        RemoteEvaluator(eval_name="hallucination-new", transform_fn=hallucination_context),
-        RemoteEvaluator(eval_name="failure-to-answer-new", transform_fn=lambda c: {"span_output": c.output_data["answer"]}),
+        Remote(eval_name="hallucination-new", transform_fn=hallucination_context),
+        Remote(eval_name="failure-to-answer-new", transform_fn=lambda c: {"span_output": c.output_data["answer"]}),
         figures_without_source,
     ]
     version, token_holder = agent_version(), {"token": token}
@@ -176,7 +238,7 @@ def main() -> None:
             tags={"assistant_scope": scope, "ai_agent_version": version},
             runs=args.runs,
         )
-        result = exp.run(jobs=4, max_retries=1)
+        result = exp.run(jobs=3, max_retries=1)
         print(f"experiment cakupan-{scope}: {getattr(exp, 'url', '')}")
         summarize(result)
     LLMObs.flush()
