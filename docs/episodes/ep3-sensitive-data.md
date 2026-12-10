@@ -54,7 +54,7 @@ tools/scenarios/ekyc-burst.sh 30     # NIK in the logs and on the SDS chart
    Automation → an Agent → Configuration shows the `processing_rules`.
 5. **Fix the source.** Reset latihan → *Matikan log detail nasabah* (or the script with `off`).
 
-Talking points: SDS is the safety net for anything you didn't anticipate (library rules, findings);
+Talking points: SDS is the safety net for anything you didn't anticipate (library rules, findings; our five rules are custom, scoped to customer.*);
 the Agent rule is for data you know must never leave (regex per key, no library). Fleet Automation
 can push the same `logs_config.processing_rules` to VM Agents; Operator-managed Agents in Kubernetes
 are changed through the DatadogAgent resource, which is what the button does.
