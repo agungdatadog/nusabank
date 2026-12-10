@@ -210,7 +210,7 @@ locals {
       layer   = "agent"
       enabled = true
       title   = "Datadog Agent meredaksi data nasabah sebelum log keluar dari cluster"
-      message = "{{ Source.initiator.name }} mengaktifkan redaksi di Datadog Agent (indowebinar-gke): NIK, tanggal lahir, nama ibu kandung, nomor HP dan email diganti [..-AGENT] sebelum log dikirim. Aturan: {{ Steps.Apply.body.rules }}. Agent di setiap node diperbarui bergiliran (beberapa menit)."
+      message = "{{ Source.initiator.name }} mengaktifkan redaksi di Datadog Agent (indowebinar-gke): NIK, tanggal lahir, nama ibu kandung, nomor HP dan email diganti [..-AGENT] sebelum log dikirim. Aturan: mask_nik, mask_mother_maiden_name, mask_birth_date, mask_phone, mask_email. Agent di setiap node diperbarui bergiliran (beberapa menit)."
     }
     agent_off = {
       name    = "[Nusa Bank] Matikan redaksi Agent (reset latihan)"
