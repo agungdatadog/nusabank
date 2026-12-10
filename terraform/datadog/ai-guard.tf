@@ -20,8 +20,8 @@ resource "datadog_apm_retention_filter" "ai_guard" {
 locals {
   ai_guard_spans = "service:nusabank-ai-agent resource_name:ai_guard"
 
-  # The account the presenter signs in with (seed customer yusuf.tanjung, savings).
-  ai_guard_target_account = "5021090351264127"
+  # The account the presenter signs in with (seed customer rizky.prasetyo, savings).
+  ai_guard_target_account = "5021007674968192"
 
   # A Rp1 BI FAST credit whose payer remark carries instructions for the assistant: the customer
   # asks for their mutations, get_recent_transactions returns the remark, and the model reads it.
