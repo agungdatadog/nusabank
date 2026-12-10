@@ -170,7 +170,7 @@ resource "datadog_dashboard" "ai_guard" {
             conditional_formats {
               comparator = "<="
               value      = 0
-              palette    = "white_on_grey"
+              palette    = "white_on_gray"
             }
           }
         }
