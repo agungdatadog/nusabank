@@ -9,6 +9,7 @@ scope (also general banking, tax and economy questions) on the dataset `nusabank
 | `hallucination-new` | `RemoteEvaluator`, trace-scope context built by `hallucination_context` | figures with no evidence (LPS, PPh, meterai…) |
 | `failure-to-answer-new` | `RemoteEvaluator`, answer as `span_output` | the widened scope *looks* more helpful |
 | `figures_without_source` | local, deterministic | amounts/percentages/durations in no tool result or prompt fact |
+| `hallucination_pass`, `failure_to_answer_pass` | boolean from each judge's assessment (no extra judge call) | pass rates, charted side by side in the experiment comparison view |
 
 The task runs the real `services/ai-agent` code against the public API as the demo customer, so
 tool answers (saldo, kurs, simulasi KPR) are live data. Experiment spans go to ml_app

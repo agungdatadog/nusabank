@@ -102,6 +102,25 @@ def test_judge_calls_get_a_longer_timeout_and_others_do_not():
     assert seen == [("/api/unstable/llm-obs/v1/evaluators/hallucination-new/infer", 60), ("/api/unstable/llm-obs/v1/datasets", 10.0)]
 
 
+def test_judge_verdict_is_also_emitted_as_a_boolean_pass_metric(monkeypatch):
+    from ddtrace.llmobs import EvaluatorResult, MultiEvaluatorResult
+
+    class Judge:
+        name = "hallucination-new"
+
+        def evaluate(self, context):
+            return EvaluatorResult(value="Unsupported claim", assessment="fail", reasoning="no source")
+
+    out = run.retrying(Judge, pass_label="hallucination_pass")().evaluate(None)
+    assert isinstance(out, MultiEvaluatorResult) and out.prefix is False
+    assert out.values["hallucination-new"].value == "Unsupported claim"
+    assert out.values["hallucination_pass"].value is False
+
+
+def test_no_pass_metric_without_an_assessment():
+    assert run.with_pass_metric("Agreement", "hallucination-new", "hallucination_pass") == "Agreement"
+
+
 def test_hallucination_context_has_the_spans_the_template_reads():
     out = {"answer": "Saldo Anda Rp1.000.000.", "scope": "umum", "now": "22 Dec 2026 10:00",
            "tool_calls": ["get_accounts"], "tool_results": ["- Tabungan: Rp1.000.000"]}
