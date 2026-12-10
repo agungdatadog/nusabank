@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
+import { customerFields, logCustomerDetails } from "../customerDetails";
+import { logger } from "../logger";
 import { pool } from "../db";
 import { ApiError, badRequest, notFound } from "../errors";
 import tracer from "../tracer";
@@ -60,6 +62,9 @@ onboarding.post("/:applicationId/ekyc", async (c) => {
     [app.id, nik, birthDate, mother],
   );
   countStep(app.product_type, "ekyc_submitted");
+  if (logCustomerDetails) {
+    logger.info({ application_id: app.id, ...customerFields(true, { nik, birth_date: birthDate, mother_maiden_name: mother }) }, "e-KYC data received");
+  }
   return c.json(rows[0]);
 });
 

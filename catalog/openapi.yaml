@@ -1490,6 +1490,51 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '502': { $ref: '#/components/responses/PartnerError' }
 
+  /api/admin/data-protection/agent-redaction:
+    get:
+      tags: [admin-service]
+      operationId: adminGetAgentRedaction
+      summary: Whether the Datadog Agent masks customer data in logs before sending them
+      security:
+        - operatorJwt: []
+      responses:
+        '200':
+          description: Current state, read from the DatadogAgent resource
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRedaction' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+    put:
+      tags: [admin-service]
+      operationId: adminSetAgentRedaction
+      summary: Turn agent-side log masking of customer data on or off (EP3 Workflow Automation target)
+      description: |
+        Sets or removes the Agent's global log processing rules (mask_sequences) on the
+        DatadogAgent resource; the Datadog Operator then rolls the node Agents (a few minutes).
+        Run from the "Perlindungan Data Nasabah" dashboard. Audited as AGENT_REDACTION_CHANGE.
+      security:
+        - operatorJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: The state just written; the Agent rollout continues in the background
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentRedaction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+
   /api/admin/audit-log:
     get:
       tags: [admin-service]
@@ -2357,6 +2402,16 @@ components:
           type: string
           format: date-time
           description: When a widened scope returns to nusabank if nobody does it first
+    AgentRedaction:
+      type: object
+      required: [enabled, rules]
+      properties:
+        enabled: { type: boolean, description: 'True when the node Agents carry the masking rules' }
+        rules:
+          type: array
+          description: Names of the Agent mask_sequences rules (empty when disabled)
+          items: { type: string, examples: ['mask_nik'] }
+        changed_by: { type: string, description: 'Operator who made this change (PUT only)', examples: ['ops.otomasi'] }
     BillerAvailability:
       type: object
       required: [code, name, available]

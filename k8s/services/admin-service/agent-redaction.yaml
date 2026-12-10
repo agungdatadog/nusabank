@@ -1,0 +1,51 @@
+# EP3 agent-side redaction. admin-service sets these rules as DD_LOGS_CONFIG_PROCESSING_RULES on the
+# node Agent of the DatadogAgent resource (PUT /api/admin/data-protection/agent-redaction, run from the
+# "Perlindungan Data Nasabah" dashboard), so the Agent masks customer data before logs leave the
+# cluster. Rules match the JSON key, not the bare value: 16-digit account numbers and trace IDs must
+# stay intact. Placeholders say "AGENT" so the audience can tell them from Sensitive Data Scanner's.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-redaction-rules
+  namespace: nusabank
+data:
+  rules.json: |-
+    [
+      {"type": "mask_sequences", "name": "mask_nik", "pattern": "\"nik\":\"\\d{16}\"", "replace_placeholder": "\"nik\":\"[NIK-AGENT]\""},
+      {"type": "mask_sequences", "name": "mask_mother_maiden_name", "pattern": "\"mother_maiden_name\":\"[^\"]*\"", "replace_placeholder": "\"mother_maiden_name\":\"[REDAKSI-AGENT]\""},
+      {"type": "mask_sequences", "name": "mask_birth_date", "pattern": "\"birth_date\":\"[^\"]*\"", "replace_placeholder": "\"birth_date\":\"[REDAKSI-AGENT]\""},
+      {"type": "mask_sequences", "name": "mask_phone", "pattern": "\"phone\":\"[^\"]*\"", "replace_placeholder": "\"phone\":\"[NOHP-AGENT]\""},
+      {"type": "mask_sequences", "name": "mask_email", "pattern": "\"email\":\"[^\"]*\"", "replace_placeholder": "\"email\":\"[EMAIL-AGENT]\""}
+    ]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: admin-service
+  namespace: nusabank
+---
+# Only the one DatadogAgent object, only read and patch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: admin-service-agent-redaction
+  namespace: datadog
+rules:
+  - apiGroups: ["datadoghq.com"]
+    resources: ["datadogagents"]
+    resourceNames: ["datadog"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-service-agent-redaction
+  namespace: datadog
+subjects:
+  - kind: ServiceAccount
+    name: admin-service
+    namespace: nusabank
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: admin-service-agent-redaction

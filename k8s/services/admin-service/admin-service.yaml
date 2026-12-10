@@ -29,7 +29,7 @@ metadata:
     app.kubernetes.io/part-of: nusabank
     tags.datadoghq.com/service: nusabank-admin
     tags.datadoghq.com/env: demo
-    tags.datadoghq.com/version: "0.2.2"
+    tags.datadoghq.com/version: "0.2.3"
 spec:
   replicas: 2
   selector:
@@ -44,9 +44,10 @@ spec:
         # java-dogstatsd-client speaks UDP; hostip mode gives it DD_AGENT_HOST:8125.
         admission.datadoghq.com/config.mode: hostip
     spec:
+      serviceAccountName: admin-service
       containers:
         - name: admin-service
-          image: asia-southeast2-docker.pkg.dev/datadog-ese-sandbox/indowebinar/admin-service:0.2.2
+          image: asia-southeast2-docker.pkg.dev/datadog-ese-sandbox/indowebinar/admin-service:0.2.3
           ports:
             - name: http
               containerPort: 8080
@@ -63,6 +64,9 @@ spec:
               value: admin
             - name: DB_USER
               value: admin
+            - name: AGENT_REDACTION_RULES
+              valueFrom:
+                configMapKeyRef: { name: agent-redaction-rules, key: rules.json }
             - name: DD_LOGS_INJECTION
               value: "true"
             # Comments each SQL statement with the trace context: DBM query samples link to the APM trace.
