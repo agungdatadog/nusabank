@@ -18,10 +18,6 @@ data "google_secret_manager_secret_version" "dd_app_key_daren" {
   secret = "indowebinar-dd-app-key-daren"
 }
 
-data "datadog_sensitive_data_scanner_standard_pattern" "email" {
-  filter = "Standard Email Address Scanner"
-}
-
 locals {
   customer_data_filter = "service:nusabank-auth env:demo"
 
@@ -55,10 +51,12 @@ locals {
       namespace   = "customer.phone"
       replacement = "[NOHP-SDS]"
     }
+    # Custom, not the library email rule: the library rule wants a keyword such as "email" near the
+    # match, which a rule scoped to customer.email never sees, so it matched nothing.
     email = {
       name        = "Email"
-      description = "Email address in customer.email (Datadog library rule)"
-      standard    = true
+      description = "Email address in customer.email"
+      pattern     = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
       namespace   = "customer.email"
       replacement = "[EMAIL-SDS]"
     }
@@ -104,15 +102,13 @@ resource "datadog_sensitive_data_scanner_group" "customer_data_redact" {
 resource "datadog_sensitive_data_scanner_rule" "customer_data" {
   for_each = local.customer_data_rule_instances
 
-  group_id = each.value.group_id
-  # A library rule must keep the library's own name and description.
-  name                = try(each.value.standard, false) ? data.datadog_sensitive_data_scanner_standard_pattern.email.name : each.value.name
-  description         = try(each.value.standard, false) ? data.datadog_sensitive_data_scanner_standard_pattern.email.description : each.value.description
-  is_enabled          = true
-  namespaces          = [each.value.namespace]
-  pattern             = try(each.value.standard, false) ? null : each.value.pattern
-  standard_pattern_id = try(each.value.standard, false) ? data.datadog_sensitive_data_scanner_standard_pattern.email.id : null
-  tags                = ["sensitive_data:${each.value.key}", "sensitive_data_category:customer_data"]
+  group_id    = each.value.group_id
+  name        = each.value.name
+  description = each.value.description
+  is_enabled  = true
+  namespaces  = [each.value.namespace]
+  pattern     = each.value.pattern
+  tags        = ["sensitive_data:${each.value.key}", "sensitive_data_category:customer_data"]
 
   text_replacement {
     type               = each.value.redact ? "replacement_string" : "none"
@@ -210,7 +206,7 @@ locals {
       layer   = "agent"
       enabled = true
       title   = "Datadog Agent meredaksi data nasabah sebelum log keluar dari cluster"
-      message = "{{ Source.initiator.name }} mengaktifkan redaksi di Datadog Agent (indowebinar-gke): NIK, tanggal lahir, nama ibu kandung, nomor HP dan email diganti [..-AGENT] sebelum log dikirim. Aturan: {{ Steps.Apply.body.rules }}. Agent di setiap node diperbarui bergiliran (beberapa menit)."
+      message = "{{ Source.initiator.name }} mengaktifkan redaksi di Datadog Agent (indowebinar-gke): NIK, tanggal lahir, nama ibu kandung, nomor HP dan email diganti [..-AGENT] sebelum log dikirim. Aturan: mask_nik, mask_mother_maiden_name, mask_birth_date, mask_phone, mask_email. Agent di setiap node diperbarui bergiliran (beberapa menit)."
     }
     agent_off = {
       name    = "[Nusa Bank] Matikan redaksi Agent (reset latihan)"
