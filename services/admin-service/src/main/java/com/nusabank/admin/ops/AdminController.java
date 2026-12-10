@@ -43,13 +43,16 @@ public class AdminController {
     private final AuditLog audit;
     private final Downstreams downstreams;
     private final StatsDClient statsd;
+    private final AgentRedaction agentRedaction;
 
-    public AdminController(OperatorService operators, JwtIssuer issuer, AuditLog audit, Downstreams downstreams, StatsDClient statsd) {
+    public AdminController(OperatorService operators, JwtIssuer issuer, AuditLog audit, Downstreams downstreams, StatsDClient statsd,
+                           AgentRedaction agentRedaction) {
         this.operators = operators;
         this.issuer = issuer;
         this.audit = audit;
         this.downstreams = downstreams;
         this.statsd = statsd;
+        this.agentRedaction = agentRedaction;
     }
 
     public record LoginRequest(String username, String password) {}
@@ -210,6 +213,37 @@ public class AdminController {
         statsd.incrementCounter("nusabank.admin.assistant_scope_change.count", "scope:" + body.scope(), "operator:" + op);
         log.info("assistant scope changed operator={} scope={} reason={}", op, body.scope(), reason);
         return result;
+    }
+
+    public record AgentRedactionRequest(Boolean enabled, String reason) {}
+
+    @GetMapping("/data-protection/agent-redaction")
+    AgentRedaction.State agentRedaction() {
+        return agentRedaction.current();
+    }
+
+    /**
+     * Turns agent-side masking of customer data in logs on or off: the node Agents redact NIK, phone,
+     * email, birth date and mother's maiden name before logs leave the cluster. Run from the
+     * Perlindungan Data Nasabah dashboard through Datadog Workflow Automation, as ops.otomasi.
+     */
+    @PutMapping("/data-protection/agent-redaction")
+    Map<String, Object> setAgentRedaction(@RequestBody AgentRedactionRequest body, HttpServletRequest req) {
+        if (body == null || body.enabled() == null) throw ApiException.badRequest("enabled is required");
+        String reason = body.reason() == null ? "" : body.reason().trim();
+        if (reason.length() > 200) throw ApiException.badRequest("reason must be at most 200 characters");
+        String op = operator(req);
+        String state = body.enabled() ? "on" : "off";
+        Spans.tagRoot("agent_redaction.enabled", state);
+        AgentRedaction.State result = agentRedaction.set(body.enabled());
+        audit.record(op, "AGENT_REDACTION_CHANGE", reason.isEmpty() ? state : state + ": " + reason);
+        statsd.incrementCounter("nusabank.admin.agent_redaction_change.count", "state:" + state, "operator:" + op);
+        log.info("agent redaction changed operator={} enabled={} rules={} reason={}", op, result.enabled(), result.rules(), reason);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("enabled", result.enabled());
+        out.put("rules", result.rules());
+        out.put("changed_by", op);
+        return out;
     }
 
     @GetMapping("/audit-log")

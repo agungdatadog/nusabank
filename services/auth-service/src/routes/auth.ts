@@ -5,6 +5,7 @@ import { config } from "../config";
 import { pool } from "../db";
 import { ApiError, unauthorized } from "../errors";
 import { sign, verify } from "../jwt";
+import { customerFields, logCustomerDetails } from "../customerDetails";
 import { logger } from "../logger";
 import tracer from "../tracer";
 import { jsonBody, str, UUID } from "../validate";
@@ -87,7 +88,10 @@ auth.post("/login", async (c) => {
       "INSERT INTO mfa_challenges (cif, expires_at) VALUES ($1, now() + make_interval(secs => $2)) RETURNING token",
       [customer.cif, config.mfaChallengeTtlSeconds],
     );
-    logger.info({ cif: customer.cif, phone_last4: customer.phone.slice(-4) }, "MFA OTP sent via simulated SMS gateway");
+    logger.info({
+      cif: customer.cif, phone_last4: customer.phone.slice(-4),
+      ...customerFields(logCustomerDetails, { cif: customer.cif, full_name: customer.full_name, email: customer.email, phone: customer.phone }),
+    }, "MFA OTP sent via simulated SMS gateway");
     return c.json({ mfa_required: true, mfa_token: ch[0].token });
   }
   return c.json({ mfa_required: false, tokens: await issueTokens(customer) });
@@ -145,5 +149,6 @@ auth.get("/me", async (c) => {
     [claims.sub],
   );
   if (!rows[0]) throw unauthorized();
+  if (logCustomerDetails) logger.info(customerFields(true, rows[0]), "customer profile loaded");
   return c.json(rows[0]);
 });

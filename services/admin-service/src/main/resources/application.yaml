@@ -33,3 +33,9 @@ nusabank:
   payment-service-url: ${PAYMENT_SERVICE_URL:http://payment-service.nusabank.svc.cluster.local:8080}
   biller-service-url: ${BILLER_SERVICE_URL:http://biller-service.nusabank.svc.cluster.local:8080}
   chat-service-url: ${CHAT_SERVICE_URL:http://chat-service.nusabank.svc.cluster.local:8080}
+  datadog-agent:
+    kubernetes-api-url: ${KUBERNETES_API_URL:https://kubernetes.default.svc}
+    namespace: ${DATADOG_AGENT_NAMESPACE:datadog}
+    name: ${DATADOG_AGENT_NAME:datadog}
+    # JSON array of Agent mask_sequences rules, from the agent-redaction-rules ConfigMap.
+    redaction-rules: ${AGENT_REDACTION_RULES:}
