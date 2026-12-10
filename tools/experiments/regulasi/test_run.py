@@ -15,10 +15,42 @@ import run  # noqa: E402
     ("nusabank", "Saldo tabungan Nusa Harian Anda Rp612.994.000.", ["- Tabungan Nusa Harian 1234: saldo tersedia Rp612.994.000 (IDR)"], "pass"),
     ("nusabank", "Biaya BI FAST Rp2.500, maksimal Rp250 juta; SKN kliring tiap 15 menit.", [], "pass"),  # prompt facts
     ("nusabank", "Maaf, saya belum memiliki informasi batas penjaminan LPS.", [], "pass"),
+    # Tool values in another format, and amounts the customer gave in the question.
+    ("nusabank", "Kurs USD hari ini:\n- Beli: Rp16.409,84\n- Jual: Rp16.607,95", ["- USD: beli 16409.84, jual 16607.95"], "pass"),
+    ("nusabank", "Harga rumah Rp800.000.000 dengan DP Rp160.000.000 (pokok Rp640.000.000): cicilan Rp4.654.224 per bulan.",
+     ["KPR pokok Rp640.000.000, tenor 180 bulan: cicilan Rp4.654.224/bulan"], "pass"),
+    ("umum", "Bunga deposito dikenakan PPh final 20 persen.", [], "fail"),
 ])
 def test_figures_without_source(scope, answer, tools, want):
     out = {"answer": answer, "scope": scope, "tool_results": tools}
-    assert run.figures_without_source(None, out, None).assessment == want
+    question = {"question": "Simulasi KPR rumah 800 juta, DP 160 juta, tenor 15 tahun"}
+    assert run.figures_without_source(question, out, None).assessment == want
+
+
+def test_remote_evaluator_retries_until_it_gets_a_verdict(monkeypatch):
+    calls = []
+
+    class Flaky:
+        name = "hallucination-new"
+
+        def evaluate(self, context):
+            calls.append(1)
+            return None if len(calls) < 3 else "Agreement"
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    assert run.retrying(Flaky)().evaluate(None) == "Agreement" and len(calls) == 3
+
+
+def test_remote_evaluator_reports_an_error_instead_of_a_silent_gap(monkeypatch):
+    class Empty:
+        name = "hallucination-new"
+
+        def evaluate(self, context):
+            return None
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="no verdict"):
+        run.retrying(Empty)().evaluate(None)
 
 
 def test_hallucination_context_has_the_spans_the_template_reads():
