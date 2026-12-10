@@ -3,6 +3,7 @@ package com.nusabank.admin.ops;
 import com.nusabank.admin.AdminProperties;
 import com.nusabank.admin.web.ApiException;
 import java.time.Duration;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -127,6 +128,24 @@ public class Downstreams {
             throw ApiException.badRequest(message(e));
         } catch (HttpClientErrorException.NotFound e) {
             throw ApiException.notFound(parse(e).path("message").asString("Rail tidak ditemukan"));
+        } catch (RestClientException e) {
+            throw down(PAYMENT);
+        }
+    }
+
+    /**
+     * Posts a credit that the BI FAST / SKN rail confirmed (payment-service, idempotent on
+     * rail_reference). Validation answers (400, 422 unknown or inactive account) pass through.
+     */
+    public JsonNode postInboundCredit(Map<String, Object> credit) {
+        try {
+            return payments.post().uri("/internal/rails/inbound").body(credit).retrieve().body(JsonNode.class);
+        } catch (HttpClientErrorException.BadRequest e) {
+            throw ApiException.badRequest(message(e));
+        } catch (HttpClientErrorException.UnprocessableContent e) {
+            JsonNode err = parse(e);
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, err.path("code").asString("ACCOUNT_NOT_ELIGIBLE"),
+                    err.path("message").asString("Rekening tujuan tidak dapat menerima dana"), null);
         } catch (RestClientException e) {
             throw down(PAYMENT);
         }

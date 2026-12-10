@@ -122,6 +122,32 @@ public class AdminController {
         }
     }
 
+    /**
+     * Reconciliation: posts a credit the rail confirmed but that never reached payment-service
+     * (catalog/openapi.yaml, postInboundCredit). The body is an InboundTransferRequest and passes
+     * through unchanged, payer remark included; payment-service validates it and ignores replays.
+     */
+    @PostMapping("/rails/inbound-credits")
+    ResponseEntity<JsonNode> postInboundCredit(@RequestBody Map<String, Object> request, HttpServletRequest req) {
+        if (request == null) throw ApiException.badRequest("body is required");
+        Map<String, Object> body = new java.util.LinkedHashMap<>(request);
+        // A run from the dashboard has no rail id of its own: one is assigned, so each run posts once.
+        body.putIfAbsent("rail_reference", "RECON" + System.currentTimeMillis());
+        String account = String.valueOf(body.get("destination_account_number"));
+        String reference = String.valueOf(body.get("rail_reference"));
+        Object remark = body.get("description");
+        if (!ACCOUNT_RE.matcher(account).matches()) throw ApiException.badRequest("destination_account_number must be 16 digits");
+        if (reference.isBlank() || reference.length() > 64) throw ApiException.badRequest("rail_reference must be 1-64 characters");
+        if (remark != null && String.valueOf(remark).length() > 500) throw ApiException.badRequest("description must be at most 500 characters");
+        String op = operator(req);
+        Spans.tagRoot("account.number", account);
+        audit.record(op, "INBOUND_CREDIT_POST", reference + " -> " + account);
+        JsonNode result = downstreams.postInboundCredit(body);
+        statsd.incrementCounter("nusabank.admin.inbound_credit_post.count", "rail:" + String.valueOf(body.get("rail")).toLowerCase(), "operator:" + op);
+        log.info("inbound credit posted operator={} rail_reference={} account={}", op, reference, account);
+        return ResponseEntity.status(HttpStatus.CREATED).body(result);
+    }
+
     @GetMapping("/rails")
     JsonNode rails() {
         return downstreams.rails();
