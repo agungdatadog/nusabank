@@ -6,6 +6,7 @@ import { client, connect, ping } from "./store";
 import { ApiError, errorBody } from "./errors";
 import { logger } from "./logger";
 import { chat } from "./routes/chat";
+import { internal } from "./routes/internal";
 
 const app = new Hono();
 
@@ -35,6 +36,7 @@ app.get("/readyz", async (c) => {
 });
 
 app.route("/api/chat", chat);
+app.route("/internal", internal);
 
 app.notFound((c) => c.json({ code: "NOT_FOUND", message: "Endpoint tidak ditemukan" }, 404));
 

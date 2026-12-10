@@ -36,6 +36,7 @@ public class AdminController {
     private static final List<String> STATUSES = List.of("PROCESSING", "SUCCESS", "FAILED");
     private static final List<String> RAILS = List.of("INTRABANK", "BIFAST", "SKN");
     private static final Pattern BILLER_RE = Pattern.compile("^[a-z0-9-]{2,32}$");
+    private static final List<String> ASSISTANT_SCOPES = List.of("nusabank", "umum");
 
     private final OperatorService operators;
     private final JwtIssuer issuer;
@@ -175,6 +176,39 @@ public class AdminController {
         JsonNode result = downstreams.setBillerAvailability(billerCode, change);
         statsd.incrementCounter("nusabank.admin.biller_change.count", "biller:" + billerCode, "available:" + body.available(), "operator:" + op);
         log.info("biller availability changed operator={} biller={} available={} reason={}", op, billerCode, body.available(), reason);
+        return result;
+    }
+
+    @GetMapping("/assistant/scope")
+    JsonNode assistantScope() {
+        return downstreams.assistantScope();
+    }
+
+    public record AssistantScopeRequest(String scope, String reason, Integer autoRevertAfterMinutes) {}
+
+    /**
+     * Widens the virtual assistant to general banking, tax and economy questions ("umum"), or
+     * restores it to Nusa Bank services ("nusabank"). Run from the Asisten Virtual dashboard through
+     * Datadog Workflow Automation, as ops.otomasi. A widened scope reverts by itself (default 2 hours).
+     */
+    @PutMapping("/assistant/scope")
+    JsonNode setAssistantScope(@RequestBody AssistantScopeRequest body, HttpServletRequest req) {
+        if (body == null || body.scope() == null || !ASSISTANT_SCOPES.contains(body.scope())) {
+            throw ApiException.badRequest("scope must be one of " + ASSISTANT_SCOPES);
+        }
+        String reason = body.reason() == null ? "" : body.reason().trim();
+        if (reason.length() > 200) throw ApiException.badRequest("reason must be at most 200 characters");
+        String op = operator(req);
+        Spans.tagRoot("assistant.scope", body.scope());
+        audit.record(op, "ASSISTANT_SCOPE_CHANGE", reason.isEmpty() ? body.scope() : body.scope() + ": " + reason);
+        Map<String, Object> change = new java.util.LinkedHashMap<>();
+        change.put("scope", body.scope());
+        change.put("changed_by", op);
+        if (!reason.isEmpty()) change.put("reason", reason);
+        if (body.autoRevertAfterMinutes() != null) change.put("auto_revert_after_minutes", body.autoRevertAfterMinutes());
+        JsonNode result = downstreams.setAssistantScope(change);
+        statsd.incrementCounter("nusabank.admin.assistant_scope_change.count", "scope:" + body.scope(), "operator:" + op);
+        log.info("assistant scope changed operator={} scope={} reason={}", op, body.scope(), reason);
         return result;
     }
 

@@ -9,6 +9,7 @@ import base64
 import json
 import logging
 import time
+from typing import Literal
 
 import anthropic
 import httpx
@@ -44,6 +45,7 @@ class AgentRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     customer_token: str = Field(min_length=10)
     history: list[HistoryMessage] = []
+    assistant_scope: Literal["nusabank", "umum"] = "nusabank"
 
 
 def error(status: int, code: str, message: str, partner: str | None = None) -> JSONResponse:
@@ -92,11 +94,12 @@ async def readyz() -> dict[str, str]:
 @app.post("/internal/agent/respond")
 async def agent_respond(req: AgentRequest):
     cif = cif_from_token(req.customer_token)
-    tag_root({"usr.id": cif, "chat.session_id": req.session_id, "llm.model": MODEL})
+    tag_root({"usr.id": cif, "chat.session_id": req.session_id, "llm.model": MODEL, "assistant.scope": req.assistant_scope})
     session = Session(token=req.customer_token)
     with agent_workflow("customer_turn", req.session_id, cif) as annotate:
+        annotate(tags={"assistant_scope": req.assistant_scope})
         try:
-            reply = await respond(http, session, [m.model_dump() for m in req.history], req.message)
+            reply = await respond(http, session, [m.model_dump() for m in req.history], req.message, req.assistant_scope)
         except (anthropic.APITimeoutError, anthropic.APIConnectionError):
             log.error("LLM provider timed out", extra={"partner": PARTNER_LLM, "session_id": req.session_id})
             tag_root({"partner.name": PARTNER_LLM, "error.type": "PARTNER_TIMEOUT"})
@@ -114,7 +117,9 @@ async def agent_respond(req: AgentRequest):
         if not reply:
             reply = "Maaf, saya belum bisa menjawab. Silakan ulangi pertanyaan Anda."
         annotate(input_data=req.message, output_data=reply,
-                 metadata={"tool_calls": [c.tool for c in session.calls], "handoff": session.handoff})
+                 metadata={"tool_calls": [c.tool for c in session.calls], "handoff": session.handoff,
+                           "assistant_scope": req.assistant_scope})
     tools = [{"tool": c.tool, "status": c.status} for c in session.calls]
-    log.info("agent turn answered", extra={"session_id": req.session_id, "tools": [c.tool for c in session.calls], "handoff": session.handoff})
+    log.info("agent turn answered", extra={"session_id": req.session_id, "tools": [c.tool for c in session.calls], "handoff": session.handoff,
+                                          "assistant_scope": req.assistant_scope})
     return {"reply": reply, "tool_calls": tools, "handoff_to_human": session.handoff}
