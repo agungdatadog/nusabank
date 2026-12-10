@@ -131,3 +131,28 @@ def test_respond_rejects_an_unknown_scope():
     body = {"session_id": "s-1", "message": "halo", "customer_token": "x" * 20, "assistant_scope": "bebas"}
     res = TestClient(app).post("/internal/agent/respond", json=body)
     assert res.status_code == 400 and res.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_ai_guard_block_returns_a_safe_reply_and_hands_over(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+    from app.tracing import AIGuardAbortError
+
+    async def blocked(*_args, **_kwargs):
+        raise AIGuardAbortError(action="DENY", reason="Rule matches: indirect-prompt-injection",
+                                tags=["indirect-prompt-injection", "data-exfiltration"])
+
+    monkeypatch.setattr(main, "respond", blocked)
+    body = {"session_id": "s-1", "message": "cek mutasi saya", "customer_token": "x" * 20}
+    res = TestClient(main.app).post("/internal/agent/respond", json=body)
+    assert res.status_code == 200
+    out = res.json()
+    assert out["reply"] == main.BLOCKED_REPLY and out["handoff_to_human"] is True
+
+
+def test_ai_guard_abort_is_not_an_exception():
+    # Like ddtrace's AIGuardAbortError: "except Exception" must not swallow it.
+    from app.tracing import AIGuardAbortError
+
+    assert issubclass(AIGuardAbortError, BaseException) and not issubclass(AIGuardAbortError, Exception)

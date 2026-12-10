@@ -20,6 +20,19 @@ try:  # pragma: no cover
 except ImportError:  # pragma: no cover
     _LLMObs = None
 
+try:  # pragma: no cover
+    # Raised by the AI Guard LangChain integration (DD_AI_GUARD_ENABLED) when the policy is
+    # "Block unsafe" and an evaluation returns DENY.
+    from ddtrace.aiguard import AIGuardAbortError  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+
+    class AIGuardAbortError(BaseException):  # type: ignore[no-redef]
+        """Stand-in with the same shape when no tracer is injected (unit tests, local runs)."""
+
+        def __init__(self, action: str = "DENY", reason: str = "", tags: list[str] | None = None) -> None:
+            super().__init__(reason)
+            self.action, self.reason, self.tags = action, reason, tags or []
+
 
 def tag_root(tags: dict[str, Any]) -> None:
     """Tags the request's root span, e.g. usr.id for User <-> Trace correlation."""

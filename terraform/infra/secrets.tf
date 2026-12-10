@@ -132,6 +132,7 @@ locals {
   manual_secret_ids = [
     "${var.name_prefix}-dd-api-key",
     "${var.name_prefix}-dd-app-key",
+    "${var.name_prefix}-dd-app-key-ai-guard",
     "${var.name_prefix}-anthropic-api-key",
     "${var.name_prefix}-rum-application-id",
     "${var.name_prefix}-rum-client-token",

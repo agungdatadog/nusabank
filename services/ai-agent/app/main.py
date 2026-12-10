@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from .agent import MODEL, respond
 from .logs import setup_logging
-from .tracing import agent_workflow, tag_root
+from .tracing import AIGuardAbortError, agent_workflow, tag_root
 from .tools import Session
 
 setup_logging()
@@ -31,6 +31,8 @@ app = FastAPI(title="Nusa Bank ai-agent", docs_url=None, redoc_url=None, openapi
 http = httpx.AsyncClient(timeout=10)
 
 PARTNER_LLM = "anthropic"
+BLOCKED_REPLY = ("Maaf, permintaan ini tidak dapat saya proses demi keamanan akun Anda. Nusa Bank tidak pernah meminta "
+                 "PIN, OTP, atau nomor kartu. Saya teruskan percakapan Anda ke petugas kami.")
 
 
 class HistoryMessage(BaseModel):
@@ -109,6 +111,17 @@ async def agent_respond(req: AgentRequest):
                                                    "error": {"message": str(err.message)[:500]}})
             tag_root({"partner.name": PARTNER_LLM, "error.type": "PARTNER_UNAVAILABLE"})
             return error(502, "PARTNER_UNAVAILABLE", "Asisten virtual sedang gangguan, silakan coba lagi", PARTNER_LLM)
+        except AIGuardAbortError as blocked:
+            # AI Guard (policy "Block unsafe") stopped a model call: the prompt, or a tool result
+            # such as a transfer remark, carried an attack. It derives from BaseException, so it is
+            # caught by name. The customer gets a safe answer and a human takes over.
+            tags = list(getattr(blocked, "tags", None) or [])
+            reason = str(getattr(blocked, "reason", "") or "")[:300]
+            log.warning("request blocked by AI Guard", extra={"session_id": req.session_id, "ai_guard": {"tags": tags, "reason": reason}})
+            tag_root({"assistant.blocked_by": "ai_guard", "assistant.block_tags": ",".join(tags)})
+            annotate(tags={"blocked_by": "ai_guard"})
+            session.handoff = True
+            reply = BLOCKED_REPLY
         except GraphRecursionError:
             # The model kept calling tools: hand over rather than loop or guess.
             log.warning("agent step limit reached", extra={"session_id": req.session_id})

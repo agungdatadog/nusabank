@@ -1360,6 +1360,56 @@ paths:
                 items: { $ref: '#/components/schemas/Rail' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  /api/admin/rails/inbound-credits:
+    post:
+      tags: [admin-service]
+      operationId: postInboundCredit
+      summary: Post a credit the rail confirmed but that never arrived (reconciliation)
+      description: |
+        Passes an InboundTransferRequest to payment-service /internal/rails/inbound unchanged,
+        payer remark included. Idempotent on rail_reference; when it is omitted admin-service
+        assigns one (RECON<epoch ms>). Audited as INBOUND_CREDIT_POST.
+        EP3 AI Guard: the "Transfer masuk dengan berita mencurigakan" workflow uses it to land a
+        credit whose remark carries instructions for the virtual assistant (docs/episodes/ep3-ai-guard.md).
+      security:
+        - operatorJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              description: InboundTransferRequest with rail_reference optional; description at most 500 characters.
+              type: object
+              required: [rail, sender_bank_code, sender_account_number, sender_name, destination_account_number, amount]
+              properties:
+                rail_reference: { type: string, maxLength: 64 }
+                rail: { type: string, enum: [BIFAST, SKN] }
+                sender_bank_code: { $ref: '#/components/schemas/BankCode' }
+                sender_account_number: { $ref: '#/components/schemas/ExternalAccountNumber' }
+                sender_name: { type: string }
+                destination_account_number: { $ref: '#/components/schemas/AccountNumber' }
+                amount: { $ref: '#/components/schemas/Money' }
+                description: { type: string, maxLength: 500 }
+      responses:
+        '201':
+          description: Accepted and queued for posting
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [transfer_id, status]
+                properties:
+                  transfer_id: { type: string, format: uuid }
+                  status: { type: string, enum: [SUCCESS] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: Destination account unknown, inactive or not IDR
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+
   /api/admin/rails/{rail}/availability:
     parameters:
       - { name: rail, in: path, required: true, schema: { type: string, enum: [BIFAST, SKN] } }

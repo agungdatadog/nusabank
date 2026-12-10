@@ -13,6 +13,12 @@ spec:
   data:
     - secretKey: ANTHROPIC_API_KEY
       remoteRef: { key: indowebinar-anthropic-api-key }
+    # AI Guard evaluations authenticate with an API key and an application key scoped to
+    # ai_guard_evaluate only (key "indowebinar-ai-guard").
+    - secretKey: DD_API_KEY
+      remoteRef: { key: indowebinar-dd-api-key }
+    - secretKey: DD_APP_KEY
+      remoteRef: { key: indowebinar-dd-app-key-ai-guard }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -25,7 +31,7 @@ metadata:
     app.kubernetes.io/part-of: nusabank
     tags.datadoghq.com/service: nusabank-ai-agent
     tags.datadoghq.com/env: demo
-    tags.datadoghq.com/version: "0.1.7"
+    tags.datadoghq.com/version: "0.1.8"
 spec:
   replicas: 2
   selector:
@@ -40,7 +46,7 @@ spec:
     spec:
       containers:
         - name: ai-agent
-          image: asia-southeast2-docker.pkg.dev/datadog-ese-sandbox/indowebinar/ai-agent:0.1.7
+          image: asia-southeast2-docker.pkg.dev/datadog-ese-sandbox/indowebinar/ai-agent:0.1.8
           ports:
             - name: http
               containerPort: 8080
@@ -56,7 +62,7 @@ spec:
               value: claude-haiku-5-5
             - name: AGENT_MAX_STEPS
               value: "8"
-            # LLM Observability through the Agent (no agentless API key in the pod).
+            # LLM Observability through the Agent, not agentless (the pod's DD_API_KEY is for AI Guard).
             - name: DD_LLMOBS_ENABLED
               value: "true"
             - name: DD_LLMOBS_ML_APP
@@ -77,6 +83,10 @@ spec:
             - name: DD_PROFILING_ENABLED
               value: "true"
             - name: DD_APPSEC_ENABLED
+              value: "true"
+            # AI Guard checks every LangChain model call (prompt and tool results). The policy for
+            # nusabank-ai-agent/demo decides Monitor only vs Block unsafe (docs/episodes/ep3-ai-guard.md).
+            - name: DD_AI_GUARD_ENABLED
               value: "true"
           envFrom:
             - secretRef: { name: ai-agent }
