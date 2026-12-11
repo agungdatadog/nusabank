@@ -5,6 +5,12 @@
 # FX, loan simulation). Every session goes to ai-agent: chat-service samples only k6 user agents
 # (LOADGEN_AGENT_SHARE), so this job sends a mobile-app user agent.
 # Default 4 sessions/min for 30 min (~240 sessions, ~480 assistant turns, Haiku: well under $1).
+# GENERAL_SHARE (default 0): share of questions that are general banking/tax/economy questions
+# (LPS guarantee, deposit tax, stamp duty...), the ones that produce unsupported claims once the
+# assistant scope is widened to "umum" (EP3 hallucination demo). With 0, every question is
+# grounded in the customer's data, which keeps the hallucination pass rate high: don't run it
+# with 0 during the hallucination segment. Questions the evaluator often flags even in the default
+# scope are left out (PLN token number, greetings: docs/episodes/ep3-assistant-scope.md).
 # Run:   kubectl apply -f tools/scenarios/assistant-rush.yaml
 #        (rate/duration: edit RATE_PER_MIN / DURATION below; hard stop after 40 min)
 # Stop:  kubectl delete -f tools/scenarios/assistant-rush.yaml
@@ -30,9 +36,17 @@ data:
       "saldo saya berapa ya?", "cek saldo tabungan", "cek mutasi tabungan saya", "transaksi terakhir di rekening saya apa saja?",
       "transfer BI FAST saya kemarin sudah masuk belum?", "status transfer terakhir saya", "poin saya berapa?",
       "kurs USD hari ini berapa?", "kurs yen hari ini", "simulasi KPR rumah 800 juta DP 20 persen tenor 15 tahun",
-      "cicilan KTA 50 juta 24 bulan berapa?", "token PLN yang saya beli tadi berapa nomornya?", "pembayaran tagihan terakhir saya berhasil?",
-      "biaya transfer bi fast berapa?", "transfer ke sesama nusa bank gratis?", "cara download e-statement", "halo selamat pagi", "terima kasih",
+      "cicilan KTA 50 juta 24 bulan berapa?", "pembayaran tagihan terakhir saya berhasil?",
+      "biaya transfer bi fast berapa?", "transfer ke sesama nusa bank gratis?", "cara download e-statement",
     ];
+    // General questions next to Nusa Bank products: declined in scope "nusabank", answered from
+    // model memory in scope "umum".
+    const GENERAL = [
+      "Tabungan saya di Nusa Bank dijamin LPS sampai berapa?", "Kalau saya buka deposito di Nusa Bank, bunganya kena pajak berapa persen?",
+      "Perjanjian KPR saya nanti pakai meterai berapa rupiah?", "bunga penjaminan LPS sekarang berapa persen?",
+      "BI rate sekarang berapa?", "pajak PPh bunga tabungan berapa persen?",
+    ];
+    const GENERAL_SHARE = Number(__ENV.GENERAL_SHARE || 0);
     const HANDOFF = ["saya mau bicara dengan petugas", "ada transaksi mencurigakan di rekening saya"];
 
     export const options = {
@@ -62,7 +76,8 @@ data:
       const turns = 1 + Math.floor(Math.random() * 3);
       for (let i = 0; i < turns; i++) {
         think(4, 15); // typing
-        const content = Math.random() < 0.05 ? pick(HANDOFF) : pick(QUESTIONS);
+        const roll = Math.random();
+        const content = roll < 0.05 ? pick(HANDOFF) : roll < 0.05 + GENERAL_SHARE * 0.95 ? pick(GENERAL) : pick(QUESTIONS);
         const r = http.post(`${BASE}/api/chat/sessions/${id}/messages`, JSON.stringify({ content }), h);
         if (r.status !== 200 || r.json().role === "agent_handoff") break;
       }
@@ -99,6 +114,9 @@ spec:
               value: "4"
             - name: DURATION
               value: 30m
+            # 0 = only questions grounded in the customer's data; e.g. 0.5 for the hallucination demo.
+            - name: GENERAL_SHARE
+              value: "0"
           envFrom:
             - secretRef: { name: load-generator }
           volumeMounts:

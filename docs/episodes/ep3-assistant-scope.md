@@ -48,3 +48,23 @@ as a processing-time record instead.
 kubectl -n nusabank exec deploy/chat-service -- node -e \
   "fetch('http://localhost:8080/internal/assistant/scope').then(r=>r.text()).then(console.log)"
 ```
+
+## Extra traffic during rehearsals (tools/scenarios/assistant-rush.yaml)
+
+With `GENERAL_SHARE: "0"` (default) every question is grounded in the customer's data, so the
+hallucination pass rate stays high and *Jawaban lolos uji halusinasi (1 jam)* barely moves when the
+scope is widened (11 Dec rehearsal: ~210 passing evaluations in 30 minutes buried 8 fails). For this
+segment either don't run it, or delete the Job and re-apply with `GENERAL_SHARE: "0.5"` after
+button 1.
+
+Baseline fails seen with scope `nusabank` (11 Dec, hallucination-new):
+
+- LPS guarantee and deposit tax questions (load generator): the assistant sometimes still quotes
+  "Rp2 miliar" / "PPh final 20%" while declining. Real unsupported claims in the default scope.
+- "token PLN yang saya beli tadi berapa nomornya?": "the system only shows the customer number,
+  not the 20-digit token" (no evidence). Left out of the rush.
+- "halo selamat pagi": offers "kurs hari ini" while the evaluator context lists only "USD/JPY
+  rates" (evaluator nit). Left out of the rush.
+- Transactions: the reply names the account number, but get_recent_transactions output doesn't
+  say which account the list belongs to. Fix candidate: a header line in the tool output.
+- "jam operasional cs": "ketik petugas kapan saja" contradicts petugas hours 06.00–22.00.
