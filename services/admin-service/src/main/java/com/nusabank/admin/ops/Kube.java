@@ -21,9 +21,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 /**
- * Minimal in-cluster Kubernetes API client (service account token + CA), for the two EP3 demo switches:
- * the Datadog Agent's log masking rules and auth-service's customer-detail logging. RBAC in
- * k8s/services/admin-service/agent-redaction.yaml limits it to those two objects.
+ * Minimal in-cluster Kubernetes API client (service account token + CA), for the EP3 demo switches:
+ * the Datadog Agent's log masking rules, auth-service's customer-detail logging and the extra
+ * assistant conversations Job. RBAC in k8s/services/admin-service/{agent-redaction,assistant-traffic}.yaml
+ * limits it to those objects.
  */
 @Component
 public class Kube {
@@ -35,14 +36,14 @@ public class Kube {
         this.apiUrl = props.datadogAgent().kubernetesApiUrl();
     }
 
-    /** GET or PATCH (body + contentType) on an API path; IO failures become 502 naming the partner. */
+    /** GET/DELETE (no body) or PATCH/POST (body + contentType); IO failures become 502 naming the partner. */
     public HttpResponse<String> send(String method, String path, String body, String contentType, String partner) {
         try {
             HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(apiUrl + path))
                     .timeout(Duration.ofSeconds(5))
                     .header("Authorization", "Bearer " + Files.readString(SA.resolve("token")).trim())
                     .header("Accept", "application/json");
-            req = body == null ? req.GET()
+            req = body == null ? ("DELETE".equals(method) ? req.DELETE() : req.GET())
                     : req.header("Content-Type", contentType).method(method, HttpRequest.BodyPublishers.ofString(body));
             return client().send(req.build(), HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {

@@ -29,7 +29,7 @@ metadata:
     app.kubernetes.io/part-of: nusabank
     tags.datadoghq.com/service: nusabank-admin
     tags.datadoghq.com/env: demo
-    tags.datadoghq.com/version: "0.2.5"
+    tags.datadoghq.com/version: "0.2.6"
 spec:
   replicas: 2
   selector:
@@ -47,7 +47,7 @@ spec:
       serviceAccountName: admin-service
       containers:
         - name: admin-service
-          image: asia-southeast2-docker.pkg.dev/datadog-ese-sandbox/indowebinar/admin-service:0.2.5
+          image: asia-southeast2-docker.pkg.dev/datadog-ese-sandbox/indowebinar/admin-service:0.2.6
           ports:
             - name: http
               containerPort: 8080
@@ -67,6 +67,9 @@ spec:
             - name: AGENT_REDACTION_RULES
               valueFrom:
                 configMapKeyRef: { name: agent-redaction-rules, key: rules.json }
+            - name: ASSISTANT_TRAFFIC_JOB
+              valueFrom:
+                configMapKeyRef: { name: assistant-traffic, key: job.json }
             - name: DD_LOGS_INJECTION
               value: "true"
             # Comments each SQL statement with the trace context: DBM query samples link to the APM trace.

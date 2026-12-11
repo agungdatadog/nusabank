@@ -45,9 +45,10 @@ public class AdminController {
     private final StatsDClient statsd;
     private final AgentRedaction agentRedaction;
     private final CustomerDetailLogging customerDetailLogging;
+    private final AssistantTraffic assistantTraffic;
 
     public AdminController(OperatorService operators, JwtIssuer issuer, AuditLog audit, Downstreams downstreams, StatsDClient statsd,
-                           AgentRedaction agentRedaction, CustomerDetailLogging customerDetailLogging) {
+                           AgentRedaction agentRedaction, CustomerDetailLogging customerDetailLogging, AssistantTraffic assistantTraffic) {
         this.operators = operators;
         this.issuer = issuer;
         this.audit = audit;
@@ -55,6 +56,7 @@ public class AdminController {
         this.statsd = statsd;
         this.agentRedaction = agentRedaction;
         this.customerDetailLogging = customerDetailLogging;
+        this.assistantTraffic = assistantTraffic;
     }
 
     public record LoginRequest(String username, String password) {}
@@ -240,6 +242,39 @@ public class AdminController {
         JsonNode result = downstreams.setAssistantScope(change);
         statsd.incrementCounter("nusabank.admin.assistant_scope_change.count", "scope:" + body.scope(), "operator:" + op);
         log.info("assistant scope changed operator={} scope={} reason={}", op, body.scope(), reason);
+        return result;
+    }
+
+    @GetMapping("/assistant/traffic")
+    AssistantTraffic.State assistantTraffic() {
+        return assistantTraffic.current();
+    }
+
+    public record AssistantTrafficRequest(Boolean enabled, Integer durationMinutes, Double generalShare, String reason) {}
+
+    /**
+     * Starts (or restarts) or stops extra virtual-assistant conversations: seeded customers chatting
+     * with the assistant for duration_minutes (default 60), general_share of the questions being
+     * general banking/tax/economy ones (default 0.5). Run from the Asisten Virtual dashboard through
+     * Datadog Workflow Automation, as ops.otomasi.
+     */
+    @PutMapping("/assistant/traffic")
+    AssistantTraffic.State setAssistantTraffic(@RequestBody AssistantTrafficRequest body, HttpServletRequest req) {
+        if (body == null || body.enabled() == null) throw ApiException.badRequest("enabled is required");
+        int minutes = body.durationMinutes() == null ? 60 : body.durationMinutes();
+        double share = body.generalShare() == null ? 0.5 : body.generalShare();
+        if (minutes < 5 || minutes > 180) throw ApiException.badRequest("duration_minutes must be 5-180");
+        if (share < 0 || share > 1) throw ApiException.badRequest("general_share must be 0-1");
+        String reason = body.reason() == null ? "" : body.reason().trim();
+        if (reason.length() > 200) throw ApiException.badRequest("reason must be at most 200 characters");
+        String op = operator(req);
+        String state = body.enabled() ? "on" : "off";
+        Spans.tagRoot("assistant_traffic.enabled", state);
+        AssistantTraffic.State result = body.enabled() ? assistantTraffic.start(minutes, share) : assistantTraffic.stop();
+        String detail = body.enabled() ? state + " " + minutes + "m general_share=" + share : state;
+        audit.record(op, "ASSISTANT_TRAFFIC_CHANGE", reason.isEmpty() ? detail : detail + ": " + reason);
+        statsd.incrementCounter("nusabank.admin.assistant_traffic_change.count", "state:" + state, "operator:" + op);
+        log.info("assistant traffic changed operator={} state={} minutes={} general_share={} reason={}", op, state, minutes, share, reason);
         return result;
     }
 
