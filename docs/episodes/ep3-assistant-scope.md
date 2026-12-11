@@ -49,13 +49,18 @@ kubectl -n nusabank exec deploy/chat-service -- node -e \
   "fetch('http://localhost:8080/internal/assistant/scope').then(r=>r.text()).then(console.log)"
 ```
 
-## Extra traffic during rehearsals (tools/scenarios/assistant-rush.yaml)
+## Extra conversations (dashboard buttons)
 
-With `GENERAL_SHARE: "0"` (default) every question is grounded in the customer's data, so the
-hallucination pass rate stays high and *Jawaban lolos uji halusinasi (1 jam)* barely moves when the
-scope is widened (11 Dec rehearsal: ~210 passing evaluations in 30 minutes buried 8 fails). For this
-segment either don't run it, or delete the Job and re-apply with `GENERAL_SHARE: "0.5"` after
-button 1.
+Group *Percakapan tambahan* on the dashboard: **Tambah percakapan (1 jam)** starts seeded customers
+chatting with the assistant, ~4 sessions/min for 60 minutes, half of the questions general
+banking/tax/economy ones (`general_share` 0.5); **Hentikan percakapan tambahan** stops it. Pressing
+start again restarts the hour. Path: Workflow Automation → `PUT /api/admin/assistant/traffic`
+(admin-service, audited `ASSISTANT_TRAFFIC_CHANGE`) → Job `assistant-traffic`
+(k8s/services/admin-service/assistant-traffic.yaml). CLI: `tools/scenarios/assistant-traffic.sh on|off`.
+
+With only grounded questions (`general_share` 0) the hallucination pass rate barely moves when the
+scope is widened (11 Dec rehearsal: ~210 passing evaluations in 30 minutes buried 8 fails), so the
+buttons default to 0.5. In scope `nusabank` the general questions are mostly declined.
 
 Baseline fails seen with scope `nusabank` (11 Dec, hallucination-new):
 

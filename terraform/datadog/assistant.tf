@@ -86,6 +86,54 @@ resource "datadog_workflow_automation" "assistant_scope" {
   })
 }
 
+# Extra conversations: seeded customers chatting with the assistant (admin-service creates or
+# deletes the assistant-traffic Job). Default one hour, half general questions, so the scope switch
+# shows in the hallucination evaluations. Not a configuration change: no change event.
+locals {
+  assistant_traffic = {
+    start = {
+      name        = "[Nusa Bank] Tambah percakapan asisten (1 jam)"
+      description = "Digital Channels: seeded customers chat with the virtual assistant for 1 hour (~4 sessions/min), half of the questions general banking, tax and economy ones. Pressing again restarts the hour."
+      body        = { enabled = true, duration_minutes = 60, general_share = 0.5, reason = "Dijalankan oleh {{ Source.initiator.name }} dari dashboard Asisten Virtual" }
+    }
+    stop = {
+      name        = "[Nusa Bank] Hentikan percakapan tambahan asisten"
+      description = "Digital Channels: stops the extra virtual-assistant conversations."
+      body        = { enabled = false, reason = "Dihentikan oleh {{ Source.initiator.name }} dari dashboard Asisten Virtual" }
+    }
+  }
+}
+
+resource "datadog_workflow_automation" "assistant_traffic" {
+  for_each = local.assistant_traffic
+
+  name        = each.value.name
+  description = each.value.description
+  published   = true
+  tags        = local.assistant_workflow_tags
+
+  spec_json = jsonencode({
+    connectionEnvs = [local.ops_connection]
+    triggers = [
+      for t in ["dashboardTrigger", "apiTrigger"] : { (t) = {}, startStepNames = ["Set_traffic"] }
+    ]
+    steps = [
+      {
+        name            = "Set_traffic"
+        actionId        = "com.datadoghq.http.request"
+        connectionLabel = "INTEGRATION_NUSABANK_OPS"
+        parameters = [
+          { name = "verb", value = "PUT" },
+          { name = "url", value = "${var.base_url}/api/admin/assistant/traffic" },
+          { name = "requestHeaders", value = [{ key = "Content-Type", value = ["application/json"] }] },
+          { name = "body", value = jsonencode(each.value.body) },
+          { name = "responseParsing", value = "json" },
+        ]
+      },
+    ]
+  })
+}
+
 locals {
   hallucination = "ml_app:nusabank-assistant,evaluation_name:hallucination-new"
 }
@@ -152,6 +200,50 @@ resource "datadog_dashboard" "assistant" {
         run_workflow_definition {
           title       = "2 · Kembalikan cakupan asisten"
           workflow_id = datadog_workflow_automation.assistant_scope["restore"].id
+        }
+      }
+    }
+  }
+
+  widget {
+    group_definition {
+      title       = "Percakapan tambahan"
+      layout_type = "ordered"
+
+      widget {
+        note_definition {
+          content          = <<-EOT
+            **Percakapan tambahan**: nasabah (data seed) mengobrol dengan asisten selama 1 jam, ~4 sesi/menit. Setengah pertanyaan bersifat umum (perbankan, pajak, ekonomi), sisanya dijawab dari data nasabah.
+
+            Tekan lagi untuk mengulang 1 jam. Berhenti sendiri setelah 1 jam.
+          EOT
+          background_color = "white"
+          font_size        = "14"
+          text_align       = "left"
+          show_tick        = false
+        }
+      }
+      widget {
+        run_workflow_definition {
+          title       = "Tambah percakapan (1 jam)"
+          workflow_id = datadog_workflow_automation.assistant_traffic["start"].id
+        }
+      }
+      widget {
+        run_workflow_definition {
+          title       = "Hentikan percakapan tambahan"
+          workflow_id = datadog_workflow_automation.assistant_traffic["stop"].id
+        }
+      }
+      widget {
+        query_value_definition {
+          title     = "Jawaban asisten (15 menit)"
+          precision = 0
+          live_span = "15m"
+          request {
+            q          = "sum:nusabank.chat.message.count{env:demo,responder:agent}.as_count()"
+            aggregator = "sum"
+          }
         }
       }
     }

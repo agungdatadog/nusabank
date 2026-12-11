@@ -39,3 +39,5 @@ nusabank:
     name: ${DATADOG_AGENT_NAME:datadog}
     # JSON array of Agent mask_sequences rules, from the agent-redaction-rules ConfigMap.
     redaction-rules: ${AGENT_REDACTION_RULES:}
+  # Job manifest (JSON) for extra assistant conversations, from the assistant-traffic ConfigMap.
+  assistant-traffic-job: ${ASSISTANT_TRAFFIC_JOB:}

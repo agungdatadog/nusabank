@@ -1360,6 +1360,55 @@ paths:
                 items: { $ref: '#/components/schemas/Rail' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  /api/admin/assistant/traffic:
+    get:
+      tags: [admin-service]
+      operationId: adminGetAssistantTraffic
+      summary: Whether extra virtual-assistant conversations are running
+      security:
+        - operatorJwt: []
+      responses:
+        '200':
+          description: Current state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantTraffic' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+    put:
+      tags: [admin-service]
+      operationId: adminSetAssistantTraffic
+      summary: Start (or restart) or stop extra virtual-assistant conversations
+      description: |
+        Seeded customers chat with the assistant for duration_minutes; general_share of their
+        questions are general banking/tax/economy questions (unsupported claims once the scope is
+        "umum"). Creates or deletes the assistant-traffic Job (k8s/services/admin-service/assistant-traffic.yaml);
+        starting replaces a previous run. Run from the Asisten Virtual dashboard. Audited as
+        ASSISTANT_TRAFFIC_CHANGE.
+      security:
+        - operatorJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+                duration_minutes: { type: integer, minimum: 5, maximum: 180, default: 60 }
+                general_share: { type: number, minimum: 0, maximum: 1, default: 0.5 }
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: The new state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantTraffic' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerError' }
+
   /api/admin/rails/inbound-credits:
     post:
       tags: [admin-service]
@@ -2750,6 +2799,15 @@ components:
               type: string
               format: uuid
               description: 'Covers amount + fee; consumed by the ledger posting of the principal'
+    AssistantTraffic:
+      type: object
+      required: [running]
+      properties:
+        running: { type: boolean }
+        duration_minutes: { type: [integer, 'null'] }
+        general_share: { type: [number, 'null'] }
+        started_at: { type: [string, 'null'], format: date-time }
+        ends_at: { type: [string, 'null'], format: date-time }
     InboundTransferRequest:
       type: object
       required: [rail_reference, rail, sender_bank_code, sender_account_number, sender_name, destination_account_number, amount]
